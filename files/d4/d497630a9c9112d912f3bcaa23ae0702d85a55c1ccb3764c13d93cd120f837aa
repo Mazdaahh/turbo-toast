@@ -1,0 +1,106 @@
+// Neon City's big set pieces: the roofs, the power tower, the metro tunnel, the Neon Street with its stuck trams, the fork signs and the blackout lights.
+// X is the City (city.js); each function adds to its batches and, where something moves, to X.live (called every frame with dt, t, player, race, dark, surge).
+import {T,R,rr,ss,std,tex} from '../util.js';
+import {STREET,METRO,HOLES} from './city_layout.js';import {gateUp} from './roadkit.js';
+import {V,C,NC,WHITE,Batch,frame,sub,winUV,wv} from './city_kit.js';import {tram} from './city_life.js';
+const within=(s,a,b)=>s>=a&&s<=b,H90=Math.PI/2;
+// quad between two points of a road and two heights; side q, seen from outside (out=1) or from the road
+const wallQuad=(X,b,P,s,e,lat,y0,y1,col,uv,fx,out=1)=>{const q=Math.sign(lat(s))||1,A=P.at(s,lat(s)).p,B=P.at(e,lat(e)).p,f=(p,y)=>V(p.x,y,p.z),L=q*out>0?[f(A,y0(s)),f(B,y0(e)),f(B,y1(e)),f(A,y1(s))]:[f(B,y0(e)),f(A,y0(s)),f(A,y1(s)),f(B,y1(e))];(b.quad?b:X.ch(A)[b]).quad(...L,col,uv,fx)};
+const both=(b,p0,p1,p2,p3,k,uv,fx)=>{b.quad(p0,p1,p2,p3,k,uv,fx);b.quad(p1,p0,p3,p2,k,uv,fx)};
+
+/* ================= the roofs: the road runs over three blocks with two leaps between them ================= */
+export function roofs(X,[S0,S1]){const tr=X.tr,out=q=>s=>q*(tr.dropAt(s,q)?X.w(s)+.8:X.wl(s)+.37),bits=[[S0+6,HOLES[1].from],[HOLES[1].to,HOLES[2].from],[HOLES[2].to,S1-6]],o0=()=>-.12;
+ for(const[a,b]of bits)for(const q of[-1,1]){const n=Math.round((b-a)/6.8),L=(b-a)/n,lat=out(q);for(let i=0;i<n;i++)for(let j=0;j<3;j++){const s=a+(i+j/3)*L,e=s+L/3,y=X.y((s+e)/2),sty=2+(q>0?1:0),u=k=>[0,0,1,1];
+   if(y>4.6){const g=X.uv.shop[(i*3+(q>0?2:0))%8],f=(g[2]-g[0])/3,k=q>0?j:2-j;wallQuad(X,'solid',tr,s,e,lat,o0,()=>.5,C('#5a4e80'),[0,0,.8,.2],.1);wallQuad(X,'neon',tr,s,e,lat,()=>.5,()=>3,C('#fff',1),[g[0]+f*k,g[1],g[0]+f*(k+1),g[3]],0);wallQuad(X,'solid',tr,s,e,lat,()=>3,()=>3.5,C(NC[(i+(q>0?3:0))%6]),[0,0,.8,.2],.6);
+     const w=winUV(sty,6.8,1.75*Math.max(1,Math.round((y-3.5)/1.75)),i%20),h=(w[2]-w[0])/3;wallQuad(X,'tower',tr,s,e,lat,()=>3.5,s=>X.y(s)-.1,C(q>0?'#ffe0f4':'#d8e4ff'),[w[0]+h*k,w[1],w[0]+h*(k+1),w[3]],0)}
+   else{wallQuad(X,'solid',tr,s,e,lat,o0,s=>Math.max(-.1,X.y(s)-.05),C((i+j)%2?'#5a5088':'#50467c'),[0,0,.8,Math.max(.2,y/3)],.12);if(y>1.6)wallQuad(X,'neon',tr,s,e,s=>lat(s)+q*.02,s=>X.y(s)*.55,s=>X.y(s)*.55+.18,C(q>0?'#19e6ff':'#ff2fa0',2),WHITE,20+(s/26)%1*.98)}}}
+ // the cut ends of the blocks at the leaps
+ for(const h of HOLES.slice(1))for(const[s,d]of[[h.from,1],[h.to,-1]]){const m=X.tf(s),c=X.cf(m),y=X.y(s),w=X.wl(s)+.37,z=-d*.02,n=6;for(let i=0;i<n;i++){const x0=-w+2*w*i/n,x1=x0+2*w/n,F=(ya,yb,b,col,uv,fx=0)=>{const p=(x,Y)=>V(x,Y-y,z).applyMatrix4(m);d>0?b.quad(p(x1,ya),p(x0,ya),p(x0,yb),p(x1,yb),col,uv,fx):b.quad(p(x0,ya),p(x1,ya),p(x1,yb),p(x0,yb),col,uv,fx)};
+   F(-.12,.5,c.solid,C('#5a4e80'),[0,0,1.5,.2],.1);F(.5,3,c.neon,C('#fff',1),X.uv.shop[(i*3+(d>0?1:4))%8]);F(3,3.5,c.solid,C(NC[i]),[0,0,1.5,.2],.6);F(3.5,y-1,c.tower,C('#fff'),winUV(4,2*w/n,Math.max(1.75,y-4.5),i*3));F(y-1,y,c.neon,i%2?C('#ffd23e',1.4):C('#ff3a5a',1.4),WHITE,10)}
+  for(const q of[-1,1])c.neon.box(m,q*(w-.2),1.5,0,.7,.7,.7,C('#ff3030',4),11+(d>0?.1:.5));X.pool(c,X.sf0(s,1e-3),0,.1,-d*4,24,14,C('#ff5fb0',.5))}
+ // where an open edge begins or ends the wall steps back: close the step
+ for(const E of tr.edges)for(const s of[E.from,E.to]){const c=X.ch(tr.at(s).p),q=E.side,a=tr.at(s,q*(X.w(s)+.7)).p,b=tr.at(s,q*(X.wl(s)+.4)).p,y=a.y,lo=within(s,S0,S1)?-.1:y-1.5,f=(p,Y)=>V(p.x,Y,p.z);both(c.solid,f(a,lo),f(b,lo),f(b,y+.95),f(a,y+.95),C('#6a62a0'),[0,0,1,2],.15);
+   const m=X.tf(s+(s==E.from?-1.5:1.5),q*(X.w(s)+1.5));c.solid.box(m,0,1.7,0,.8,3.4,.8,C('#4a4270'),.2);for(let i=0;i<4;i++)c.neon.box(m,0,.6+i*.8,0,.86,.36,.86,C(i%2?'#ff2f4a':'#ffe9a0',1.8),10);c.neon.box(m,0,3.7,0,.6,.5,.6,C('#ff3030',4),11.2)}
+ // neighbouring roofs level with the road: tanks, billboards, washing lines, people
+ let k=0;for(const[s,q]of[[1376,-1],[1389,1],[1391,-1],[1406,1],[1407,-1],[1550,-1],[1552,1],[1565,-1],[1568,1]]){const y=X.y(s),m=X.sf0(s,q*(X.wl(s)+.6)),A=X.hits(m,13,9);if(!A)continue;X.obbs.push(A);X.building(m,13,y-4.6,9,{signs:0});const g=X.sf(s,q*(X.wl(s)+.6),.2),c=X.cf(g);k++;
+  if(k%3==1){X.tank(g,-3.4,0,-4.6,1.35);X.tank(g,3.2,0,-6,1)}else if(k%3==2){for(const x of[-4,0,4]){c.solid.box(g,x,.8,-5,2.4,1.6,2.2,C('#8f88a8'),.12);c.solid.geo(new T.CylinderGeometry(.8,.8,.2,8),sub(g,x,1.7,-5),C('#4a4270'),.1)}}else X.tank(g,0,0,-5,1.7);
+  c.solid.beam(V(-6,2.6,-2).applyMatrix4(g),V(6,2.6,-2).applyMatrix4(g),.05,C('#bbb'),.3);for(const x of[-6,6])c.solid.box(g,x,1.3,-2,.14,2.7,.14,C('#6a6294'),.1);for(let i=0;i<7;i++)c.solid.box(g,-5+i*1.65,2.05,-2,.95,1.05,.06,C(NC[(i+k)%6]),.45,{bottom:1});
+  for(let i=0;i<4;i++)X.fans[i%2].push(sub(g,rr(-5.5,5.5),0,rr(-1.4,-.8),rr(-.4,.4)))}
+ // bulb strings and gantries with arrows before each leap
+ for(const h of HOLES.slice(1)){const m=X.tf(h.from-3),c=X.cf(m),x=X.wl(h.from)+1;for(const q of[-1,1]){c.solid.box(m,q*x,4.2,0,.7,9,.7,C('#6a62a0'),.2);c.neon.box(m,q*(x-.42),4.4,0,.1,7,.3,C('#7dff5a',2.2),12)}c.solid.box(m,0,8.8,0,x*2+.8,1.9,.6,C('#1a1230'),.2,{bottom:1});for(let i=-3;i<=3;i++)c.neon.face(m,i*3.2,8.8,.34,1.7,1.7,C('#fff',2),X.uv.arrow,12+(i+3)*.13);
+  for(const s of[h.from-34,h.from-26,h.from-18]){const g=X.tf(s,0,.035),d=X.cf(g);for(const q of[-1,1])d.neon.quad(V(q>0?0:-3.4,0,q>0?-1.6:1).applyMatrix4(g),V(q>0?3.4:0,0,q>0?1:-1.6).applyMatrix4(g),V(q>0?3.4:0,0,q>0?-.2:-2.8).applyMatrix4(g),V(q>0?0:-3.4,0,q>0?-2.8:-.2).applyMatrix4(g),C('#7dff5a',.62),WHITE,12+(h.from-s)%24/24*.9)}}
+ for(const[a,b]of[[1330,1396],[1548,1612]])for(let s=a;s<b;s+=11){const p=[-1,1].map(q=>tr.at(s,q*(X.wl(s)+.5),5.4).p),c=X.ch(p[0]);for(const q of[-1,1])c.solid.box(X.tf(s,q*(X.wl(s)+.5)),0,2.7,0,.2,5.4,.2,C('#6a6294'),.15);const z=[-1,1].map(q=>tr.at(s+11,q*(X.wl(s+11)+.5),5.4).p);for(const[u,v]of[[p[0],z[1]],[p[1],z[1]],[p[0],z[0]]]){let o=null;for(let i=0;i<=8;i++){const e=u.clone().lerp(v,i/8);e.y-=Math.sin(i/8*Math.PI)*1.1;if(o)c.solid.beam(o,e,.04,C('#7a6a7a'),.2);o=e;if(i&&i<8)c.neon.box(new T.Matrix4().setPosition(e.x,e.y-.2,e.z),0,0,0,.3,.36,.3,C(['#ffd98a','#ff8ad0','#8ae8ff'][i%3],2.4),3+i*.1)}}}
+ // roof floor: pale seams, painted zebra bands, hatches and drains at the sides, warm pools under the lamps
+ for(let s=S0+30;s<S1-20;s+=7.5){if([-3,0,3].some(d=>X.hole(s+d)))continue;const m=X.tf(s,0,.028),c=X.cf(m),w=X.w(s)-.6,i=s/7.5|0;c.neon.box(m,0,0,0,w*2,.012,.16,C(i%4?'#5a4a8a':'#19e6ff',i%4?.8:.75),20+(s/26)%1*.98);if(i%2)for(const q of[-1,1]){c.solid.box(m,q*(w-.7),.01,1.6,1.1,.03,1.6,C('#8a80b8'),.12);X.pool(c,m,q*4.5,.05,0,13,13,C(['#ff7ac8','#ffb070','#7ab8ff'][(i>>1)%3],.42))}}
+ // big screens that stand on the roofs beside the leaps
+ for(const[s,q,l,i]of[[1452,-1,31,.3],[1492,1,31,.7],[1580,-1,24,.05]]){const g=X.sf0(s,q*l),t=sub(g,0,0,0,q*.55),A=X.hits(sub(t,0,0,1.5),15,5);if(A)X.obbs.push(A);const c=X.cf(t),y=X.y(s)+6;for(const x of[-5,0,5])c.solid.box(t,x,y/2-2,-1.2,.7,y,.7,C('#5a5088'),.12);X.screen(t,0,y,0,16,9,i,NC[(i*10|0)%6]);X.pool(c,t,0,.2,8,22,16,C('#8a6aff',.5))}
+ // helipad between the leaps
+ {const m=X.tf(1478,0,.036),c=X.cf(m),P=(r,a)=>V(Math.cos(a)*r,0,Math.sin(a)*r).applyMatrix4(m);for(let i=0;i<28;i++){const a=i/28*6.283,b=(i+1)/28*6.283;c.neon.quad(P(6.6,b),P(6.6,a),P(6,a),P(6,b),C('#19e6ff',.5),WHITE,20)}for(const[x,z,w,l]of[[-2,0,.8,5.4],[2,0,.8,5.4],[0,0,3.4,.8]])c.neon.quad(V(x-w/2,0,z+l/2).applyMatrix4(m),V(x+w/2,0,z+l/2).applyMatrix4(m),V(x+w/2,0,z-l/2).applyMatrix4(m),V(x-w/2,0,z-l/2).applyMatrix4(m),C('#ffd23e',.6),WHITE,20)}
+}
+
+/* ================= the power tower in the middle of town: both waves start here ================= */
+export function powerTower(X){const x=wv.value.x,z=wv.value.y,m=new T.Matrix4().setPosition(x,0,z),b=new Batch(),n=new Batch();b.tile=1;X.obbs.push({x,z,u:[1,0],v:[0,1],w:15,d:15,r:22});
+ b.box(m,0,5,0,28,10,28,C('#3a3060'),.1);for(let i=0;i<4;i++){const f=sub(m,0,0,0,i*H90),leg=(y,k)=>V((13-y*.12)*k,y,13-y*.12).applyMatrix4(f);n.face(f,0,6,14.05,20,4,C('#fff',1.9),X.uv.volt,0);n.box(f,0,10,14,28,.4,.3,C('#ffd23e',2));
+  for(let j=0;j<8;j++){const y0=10+j*9,y1=y0+9;b.beam(leg(y0,1),leg(y1,1),.8,C('#6a62a0'),.2);b.beam(leg(y0,-1),leg(y1,1),.4,C('#5a5290'),.15);b.beam(leg(y0,1),leg(y1,-1),.4,C('#5a5290'),.15);n.beam(leg(y0,1),leg(y1,1),.28,C('#ffd23e',2.2),2+(1-j/8)*.98)}
+  n.face(f,0,62,8.4,5.6,5.6,C('#fff',1.6),X.uv.arrow,0)}
+ for(const[y,r]of[[30,13],[48,11],[66,9],[84,7]])n.geo(new T.TorusGeometry(r,.45,5,20).rotateX(H90),sub(m,0,y,0),C(y%36?'#19e6ff':'#ff2fa0',2.3),2+y/90*.9);
+ // a slice of toast on top, with a bolt
+ const sh=new T.Shape();sh.moveTo(-4,-5);sh.lineTo(4,-5);sh.lineTo(4,1.2);sh.quadraticCurveTo(6.2,2,5.2,4.2);sh.quadraticCurveTo(4,6,0,5.6);sh.quadraticCurveTo(-4,6,-5.2,4.2);sh.quadraticCurveTo(-6.2,2,-4,1.2);const T1=new T.ExtrudeGeometry(sh,{depth:1.6,bevelEnabled:false}).translate(0,0,-.8);n.geo(T1,sub(m,0,92,0,.5),C('#ff9a3a',1.3),0);n.geo(T1.clone().scale(.82,.82,1.2),sub(m,0,92,0,.5),C('#ffe2a0',1.5),0);
+ for(const e of[-1.05,1.05]){const g=sub(m,0,92,0,.5);const p=(x,y)=>V(x,y,e).applyMatrix4(g),q=[p(1.4,4),p(-2,-.6),p(.4,-.6),p(2.2,.6),p(-1.2,-4),p(-.2,.4)];both(n,q[0],q[1],q[2],q[0],C('#ff3a7a',2.4));both(n,q[2],q[4],q[3],q[5],C('#ff3a7a',2.4))}
+ // no fog on the neon, so it shows from all over town
+ const nf=X.M.neon.clone();nf.onBeforeCompile=X.M.neon.onBeforeCompile;nf.customProgramCacheKey=()=>'cityFar';nf.fog=false;const a=n.mesh(nf),c=b.mesh(X.M.solid);X.scene.add(a,c);X.solo.push(c);
+ // the surge: a ring of light that runs over the roofs
+ const ring=new T.Mesh(new T.CylinderGeometry(1,1,1,56,1,true),new T.MeshBasicMaterial({color:new T.Color('#5af0ff').multiplyScalar(1.6),transparent:true,opacity:.5,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false}));ring.position.set(x,24,z);ring.frustumCulled=false;ring.visible=false;X.scene.add(ring);X.solo.push(ring);X.live.push(()=>{const r=wv.value.z;ring.visible=X.n>2&&r<640;ring.scale.set(r,7,r);ring.material.opacity=.5*(1-r/640)})}
+
+/* ================= metro line 3: down a ramp, along the platform, past (or behind) a train ================= */
+export function metro(X){const B=X.tr.road(METRO),[A,Z]=X.TUN,H=6.7,w=B.wall,y=s=>B.at(s).p.y,TL='#4a9aa0',TD='#38808a',CR='#e8dcc0',FAR=w+6.6,o={road:B};
+ for(const[a,b]of[[0,A],[Z,B.len]])for(const q of[-1,1]){const n=Math.round((b-a)/3),L=(b-a)/n;for(let i=0;i<n;i++){const s=a+i*L,e=s+L;if(Math.min(y(s),y(e))>-.12)continue;const lat=()=>q*w,Y=s=>y(s)+.95;wallQuad(X,'solid',B,s,e,lat,s=>Math.min(1,Y(s)),()=>1,C(i%2?'#5a6a9a':'#4e5c8a'),[0,0,1,1.4],.22,-1);wallQuad(X,'solid',B,s,e,()=>q*(w+.35),()=>-.14,()=>1,C('#4a4270'),[0,0,1,.4],.12,1);
+   both(X.ch(B.at(s).p).solid,...[[s,w],[e,w],[e,w+.35],[s,w+.35]].map(([s,l])=>{const p=B.at(s,q*l).p;p.y=1;return p}),C('#7a72a8'),[0,0,1,.2],.2);wallQuad(X,'neon',B,s,e,()=>q*(w-.03),()=>.62,()=>.84,C('#ff8a2a',2.2),WHITE,20+(s/26)%1*.98,-1);if(i%3==0&&y(s)<-3.2)wallQuad(X,'neon',B,s+.4,e-.4,()=>q*(w-.04),s=>y(s)+2.2,s=>y(s)+2.45,C('#ffe2b0',2),WHITE,12+(s/20)%1*.98,-1)}}
+ // portals
+ for(const[s,d]of[[A,1],[Z,-1]]){const m=X.tf(s,0,0,B),c=X.cf(m),h0=H,h1=-y(s)+1.4,p=(x,Y)=>V(x,Y,0).applyMatrix4(m),z=d>0?.32:-.32;for(let i=0;i<6;i++){const x0=-w-.3+(2*w+.6)*i/6,x1=x0+(2*w+.6)/6;both(c.solid,p(x0,h0),p(x1,h0),p(x1,h1),p(x0,h1),C(i%2?'#c87a3a':'#e8943e'),[0,0,1,.6],.35)}c.solid.box(m,0,(h0+h1)/2,0,2*w+.6,h1-h0,.5,C('#e8943e'),.3,{bottom:1});c.neon.face(m,0,(h0+h1)/2,z,8.4,1.5,C('#fff',2),X.uv.metro,10,d<0);c.neon.box(m,0,h0-.08,z,2*w,.16,.16,C('#ffd23e',2.2),10);for(const q of[-1,1])c.neon.box(m,q*(w-.1),3.4,z,.2,6.6,.2,C('#ffd23e',2),10);
+  // end wall of the track side with a dark tunnel mouth
+  const P=(l,Y)=>B.at(s,l,Y).p;both(c.solid,P(w-.1,-.7),P(FAR,-.7),P(FAR,H),P(w-.1,H),C('#1a1630'),[0,0,2,2],.02)}
+ const n=Math.round((Z-A)/4),L=(Z-A)/n;for(let i=0;i<n;i++){const s=A+i*L,e=s+L,c=X.ch(B.at(s).p),P=(d,l,Y)=>B.at(d,l,Y).p,F=(b,l0,y0,l1,y1,col,uv=[0,0,Math.abs(l1-l0)/2+.01,1.3],fx=.2,flip)=>{const Q=[P(s,l0,y0),P(s,l1,y1),P(e,l1,y1),P(e,l0,y0)];if(flip)Q.reverse();c[b].quad(...Q,col,uv,fx)};
+  // left wall: tiles, a line band, posters
+  const W1=(b,y0,y1,col,uv,fx,l=-w)=>{const Q=[P(e,l,y0),P(s,l,y0),P(s,l,y1),P(e,l,y1)];Q.reverse();Q.push(Q.shift());c[b].quad(P(s,l,y0),P(e,l,y0),P(e,l,y1),P(s,l,y1),col,uv,fx)};
+  W1('solid',.95,1.7,C(TD),[0,0,1.3,.3],.2);W1('solid',1.7,4.6,C(i%2?CR:'#ddd0b4'),[0,0,1.3,1],.26);W1('solid',4.6,H,C(TL),[0,0,1.3,.7],.2);W1('neon',4.5,4.75,C('#ff8a2a',1.8),WHITE,12+(1-(i/6)%1)*.98,-w+.02);
+  if(i%2){const m=frame(P((s+e)/2,-w+.05),B.at(s).r);if(i%6==3)c.neon.face(m,0,3.1,.04,3.9,.85,C('#fff',1.5),X.uv.stop,10);else c.neon.face(m,0,3.1,.04,1.7,2.3,C('#fff',1.1),X.uv.post[i%6],10)}
+  // ceiling with light bars
+  F('solid',-w,H,FAR,H,C(i%2?'#3a4a6a':'#445676'),[0,0,4,1],.14,1);if(i%2)for(const l of[-3.6,3.6])F('neon',l-.35,H-.04,l+.35,H-.04,C('#eafff8',2.4),WHITE,i%6==1?10.4:10,1);F('neon',w+2.2,H-.04,w+2.5,H-.04,C('#ffd9a0',2.2),WHITE,10,1);
+  // platform, track, far wall
+  F('solid',w+.35,.9,w+2.5,.9,C('#c8b89a'),[0,0,1,1.3],.25);F('neon',w+2.2,.93,w+2.5,.93,C('#ffd23e',1.6),WHITE,10);const Q=[P(s,w+2.5,-.7),P(e,w+2.5,-.7),P(e,w+2.5,.9),P(s,w+2.5,.9)];both(c.solid,...Q,C('#6a6078'),[0,0,1.3,.5],.1);F('solid',w+2.5,-.7,FAR,-.7,C('#2a2638'),[0,0,2,1.3],.05);for(const l of[w+3.5,w+5.4])F('solid',l-.08,-.55,l+.08,-.55,C('#b0a8c8'),[0,0,.1,1],.3);
+  both(c.solid,P(s,FAR,-.7),P(e,FAR,-.7),P(e,FAR,H),P(s,FAR,H),C(i%2?'#2f5a6a':'#29505e'),[0,0,1.3,2.4],.18);
+  if(i%2==0){const m=X.tf(s,w+.75,0,B);c.solid.box(m,0,H/2,0,.7,H,.7,C(CR),.25);c.neon.box(m,-.38,3.4,0,.08,1.6,.5,C(i%4?'#19e6ff':'#ff8a2a',2),12+(i/8)%1*.9)}else if(R()<.75)X.fans[1].push(sub(X.sf(s,w+1.7,.9,B),rr(-1,1),0,0,rr(-.5,.5)))}
+ // the train: every 11 s, faster than any kart
+ const cars=[0,1,2,3].map(()=>{const m=tram(X.M.haz,1,'#e8783a','#eef4ff');X.scene.add(m);X.solo.push(m);m.visible=false;return m}),pos=(s,l)=>{const e=s<A?A:s>Z?Z:s,a=B.at(e,l,-.45);a.p.addScaledVector(a.t.setY(0).normalize(),s-e);return a};
+ X.live.push((dt,t,p)=>{const near=p&&p.y<1&&Math.hypot(p.x+203,p.z-52)<150,u=(t%11)*38-30;cars.forEach((m,i)=>{const s=A-52+u-i*10.2,on=near&&s>A-48&&s<Z+44;m.visible=on;if(on){const a=pos(s,w+4.5);m.position.copy(a.p);m.rotation.y=Math.atan2(a.t.x,a.t.z)}})})}
+
+/* ================= the Neon Street: traffic, light arches; trams jam it in the blackout; a boost lane after the surge ================= */
+export function street(X){const tr=X.tr,B=tr.road(STREET),w=B.wall;X.cross=156;X.cross2=372;
+ for(const s of[X.cross,X.cross2]){const a=B.at(s);X.obbs.push({x:a.p.x,z:a.p.z,u:[a.t.x,a.t.z],v:[a.r.x,a.r.z],w:6.6,d:46,r:47});const m=X.tf(s,0,0,B),c=X.cf(m);for(const x of[-.75,.75]){c.solid.box(m,0,.03,x*1.2,64,.05,.16,C('#c8c0e0'),.35);}
+  // level crossing: low barriers in the gap of the kerb, warning lamps, a stop sign
+  for(const q of[-1,1]){const g=X.tf(s,q*(w+.9),0,B),d=X.cf(g);for(const z of[-5.4,5.4]){d.solid.box(g,0,1.3,z,.5,2.6,.5,C('#e9e6f5'),.3);d.neon.box(g,0,2.9,z,.6,.6,.6,C('#ff3030',4),11+(z>0?.1:.6))}
+   const m=X.sf(s,q*31,0,B),e=X.cf(m);e.solid.box(m,0,3.2,-9,13,6.4,.6,C('#3a3060'),.15);e.neon.face(m,0,2.4,-8.6,11,3.4,C('#fff',.9),X.uv.shop[q>0?2:5]);e.neon.box(m,0,5.6,-8.6,12,.3,.2,C('#ff2fa0',2.2))}}
+ // light arches over the street
+ [92,122,206,262,318,424].forEach((s,j)=>{const m=X.tf(s,0,0,B),c=X.cf(m),k=NC[j%6],k2=NC[(j+2)%6],n=14;let o=null;for(let i=0;i<=n;i++){const a=Math.PI*i/n,p=V(-Math.cos(a)*(w+1.4),1+Math.sin(a)**.7*9.6,0).applyMatrix4(m);if(o){c.solid.beam(o,p,.5,C('#4a4270'),.2);for(const z of[-.4,.4]){const f=V(0,0,z).applyMatrix4(m).sub(V(0,0,0).applyMatrix4(m));c.neon.beam(o.clone().add(f),p.clone().add(f),.22,C(z>0?k:k2,2.6),2+(i/n)*.98)}}o=p}const u=X.uv.h[(j*4+1)%18],sw=7,sh=sw*u.h/u.w;for(const f of[0,1])c.neon.face(m,0,9.1,f?-.6:.6,sw,sh,C('#fff',2),u,0,f)});
+ // the trams wait in the side streets and roll across when the power fails
+ const cars=[[X.cross,1,11],[X.cross2,-1,19]].map(([s,q,T0])=>{const m=tram(X.M.haz,2,'#d8303a','#fff0d8'),a=B.at(s);m.rotation.y=Math.atan2(a.r.x*-q,a.r.z*-q);X.scene.add(m);X.solo.push(m);return{m,a,q,T0,k:-1}});
+ // barriers across both mouths
+ const mk=(P,g)=>{const b=new Batch();b.tile=1;return b},gb=mk(),I=X.RK.gate(B,(g)=>{g.updateMatrix();const m=g.matrix;for(const y of[.55,1.25])for(let i=0;i<2;i++)gb.box(m,0,y,-.45+i*.9,.18,.5,.9,C((i+(y>1?1:0))%2?'#ff4a1e':'#fff4e8'),.8);gb.box(m,0,.8,0,.26,1.7,.26,C('#4a4270'),.2);gb.box(m,0,1.85,0,.36,.36,.36,C('#ffb02a',3.5),1)}),gate=gb.mesh(X.M.haz);gate.matrixAutoUpdate=true;gate.frustumCulled=false;gate.visible=false;X.scene.add(gate);X.solo.push(gate);
+ // surge: arrows down the whole street
+ const ab=new Batch();for(let s=44;s<B.len-34;s+=9)for(const l of[-4.4,0,4.4]){const g=X.tf(s,l,.045,B);for(const q of[-1,1])ab.quad(V(q>0?0:-1.7,0,q>0?-1.4:.6).applyMatrix4(g),V(q>0?1.7:0,0,q>0?.6:-1.4).applyMatrix4(g),V(q>0?1.7:0,0,q>0?-.7:-2.7).applyMatrix4(g),V(q>0?0:-1.7,0,q>0?-2.7:-.7).applyMatrix4(g),C(l?'#19e6ff':'#fff07a',2),WHITE,12+(s/27)%1*.98)}
+ const arr=ab.mesh(X.M.neon);X.scene.add(arr);X.solo.push(arr);arr.frustumCulled=false;arr.visible=false;
+ X.live.push((dt,t,p,race,dk,sg)=>{const T0=race?.openAt?race.time-race.stageAt:99,n=X.n;arr.visible=n>2&&T0>1.5&&p&&Math.abs(p.z-200)<110;const g=race?.openAt?gateUp(B,race):n==2?1:0;gate.visible=g>.01;gate.position.y=-2.3*(1-g);
+  for(const c of cars){const k=n==2?ss(c.T0,c.T0+4,T0):n==3?1-ss(.2,3,T0):0;if(k!=c.k){c.k=k;const l=c.q*(30*(1-k)+c.q*0);c.m.position.copy(c.a.p).addScaledVector(c.a.r,l);c.m.position.y=.02}}})}
+
+/* ================= signs and painted arrows at the forks ================= */
+export function forkSigns(X){const{tr,RK,H}=X,post=std('#5a5088',{emissive:'#5a5088',emissiveIntensity:.25}),tip=std('#ffd23e',{emissive:'#ffb02a',emissiveIntensity:.7});
+ for(const[B,rows,cl]of[[tr.road(STREET),[{text:'ROOFTOPS',side:-1,bg:'#12304a',fg:'#7af4ff'},{text:'NEON STREET',side:1,bg:'#4a1038',fg:'#ffb0e0'}],['#7af4ff','#ff8ad0']],[tr.road(METRO),[{text:'STATION',side:-1,bg:'#123a2a',fg:'#8affb0'},{text:'METRO 3',side:1,bg:'#4a2408',fg:'#ffc88a'}],['#8affb0','#ffb060']]]){const q=RK.nose(B),g=H.world(q.p.x,q.p.z,{y:q.p.y,yaw:q.yaw});RK.sign(g,rows,{post,tip,font:'900 78px "DejaVu Sans",sans-serif'});
+  const a=tr.gaps.find(g=>g.branch==B).from;cl.forEach((c,i)=>{const m=new T.MeshBasicMaterial({color:new T.Color(c).multiplyScalar(1.1)});for(const d of[14,30]){const l=(i?1:-1)*X.w(a-d)*.5;RK.arrow(H.at(a-d,l,{y:.05,yaw:i?-.25:.25}),m)}})}
+ // over the mouth of the street: lit arrows, or CLOSED on battery when the power is out
+ const B=tr.road(STREET),m=X.tf(72,0,0,B),c=X.cf(m),x=B.wall+.8;for(const q of[-1,1])c.solid.box(m,q*x,4.3,0,.7,8.6,.7,C('#6a62a0'),.2);c.solid.box(m,0,8.2,0,x*2+.7,2.5,.6,C('#1a1230'),.2,{bottom:1});for(let i=-3;i<=3;i++)c.neon.face(m,i*2.5,8.2,.34,1.8,1.8,C('#fff',2),X.uv.arrow,2+(i+3)*.13);c.neon.face(m,0,8.2,.4,9.5,2,C('#fff',2),X.uv.closed,-1.2)}
+
+/* ================= blackout: beacons on every wall, red ones on the closed street ================= */
+export function blackoutLights(X){const{tr}=X;for(const[P,k]of[[tr,'#ffa83a'],[tr.road(STREET),'#ff3030'],[tr.road(METRO),'#ffa83a']])for(let s=6,i=0;s<P.len-4;s+=13,i++)for(const q of[-1,1]){if(P==tr?X.hole(s)||tr.open(s,q,1):(()=>{const p=P.at(s,q*P.WL(s)).p,m=tr.nearMain(p.x,p.z);return m.d<tr.WL(m.s)+1})())continue;if(P.at(s).p.y<-.2)continue;const m=X.sf(s,q*(P.dropAt(s,q)?P.W(s)+.35:P.WL(s)+.17),0,P),c=X.cf(m),y=P.dropAt(s,q)?.12:1.15;c.neon.box(m,0,y,0,.5,.34,.34,C(k,3.4),-(2+(1-(i/5)%1)*.98));X.pool(c,m,0,.07-(P.dropAt(s,q)?0:0),3,9,7,C(k,.5),-3)}
+ // emergency floodlights in the bends
+ for(let s=70;s<tr.len-40;s+=26){const k=tr.curv[tr.ix(Math.round(s/tr.step))];if(Math.abs(k)<1/80)continue;const q=-Math.sign(k);if(!X.ok(s,q)||tr.dropAt(s,q))continue;const m=X.sf(s,q*(X.wl(s)+1.5)),c=X.cf(m);c.neon.box(m,0,3.8,.3,1.5,.5,.2,C('#e8f6ff',4),-.001);X.pool(c,m,0,.075,8,18,16,C('#9ad0ff',.7),-.001)}}

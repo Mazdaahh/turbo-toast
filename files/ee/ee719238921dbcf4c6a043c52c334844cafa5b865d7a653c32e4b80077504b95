@@ -1,0 +1,56 @@
+// AXO: pink axolotl, orange scarf, goggles. Teal bubble buggy with a lifebuoy seat and a glowing bubble tank.
+import {M,hull,lathe,tube,blob,torus,leaf,cyl,ext} from './sculpt.js';
+import {px,oval,curve,ring,num,eye,FACE} from './paint.js';
+import {both,wheels,steering,arms,webbed,mitt,cockpit,light,lamp} from './kit.js';
+import {dress,koi} from './skins.js';
+const PAL={PINK:'#ff94bd',HOT:'#ff2f86',TEAL:'#12bfc6',YEL:'#ffd034',ORG:'#ff6a1f',CREAM:'#fff4dc',FIN:'#ff5a9c',GTIP:'#e0146e',FRK:'#ff5a9a',SCF:'#e0460c',KNOT:'#ff8a3a'};
+const{PINK,HOT,TEAL,YEL,ORG,CREAM}=PAL;
+export const driver={id:'axo',boostFace:FACE.happy,
+ rig:{neck:[.4,0],shoulder:[.23,.29,-.04],armLen:.235,sw:[.22,-.44],swR:.17,headTop:1.27},standH:.38,legs:o=>{const P={...PAL,...o.s.pal},k=M.soft(P.PINK,{ao:.1});return{mat:M.soft(P.CREAM),shin:k,w:.16,th:[.115,.12,.1],sh:[.095,.09,.075],knee:[.1,M.soft(P.CREAM,{ao:0})],foot:webbed(M.soft(P.HOT,{ao:.1}),.27,4)}},
+ driver(b,o){const P={...PAL,...o.s.pal},{PINK,HOT,TEAL,YEL,ORG,CREAM}=P,sk=o.skin;
+  const face=b.faces(48,40,(g,f)=>{for(const q of[-1,1]){eye(g,q,24+q*13,17,f,{rx:5,ry:6.5,ink:'#2a1030',lid:PINK,glint:'#ff9ad0'});if(f!=3)oval(g,'#ff5f9c',24+q*19,26,3.4,2);if(f==2)px(g,'#c81f66',24+q*13-4,7+0,1,1)}
+   const m='#8c1748';if(f==1||f==9){oval(g,m,24,26,6,6,(x,y)=>y>0);oval(g,'#ff6d8f',24,30,3.5,2)}else if(f==5)oval(g,m,24,28,3,4);else if(f==3){for(let i=0;i<9;i++)px(g,m,20+i,28+(i%2),1,2)}else if(f==2){curve(g,m,24,29,10,-2,2);px(g,'#fff',22,28,2,2)}else if(f==8)curve(g,m,24,30,8,-3,2);else curve(g,m,24,26,11,3,2)});
+  const freck=b.decal(32,24,g=>{for(const[x,y,r]of[[8,8,2.4],[14,5,1.6],[24,8,2.6],[19,12,1.5],[6,15,1.5],[26,16,1.6]])oval(g,P.FRK,x,y,r)});
+  const star=b.decal(20,20,g=>{oval(g,'#ffd034',10,10,3.5);for(let i=0;i<5;i++){const a=i*1.257-1.57;oval(g,'#ffd034',10+Math.cos(a)*6,10+Math.sin(a)*6,3)}});
+  b.at(0,-.68,-.14,()=>{
+  /* driver: cream race suit, big soft head */
+  b.part(lathe([[.2,.62],[.27,.7],[.27,.82],[.22,.95],[.15,1.06]],12),M.soft(CREAM,{k:.9,...(sk=='lifeguard'?{c:(x,y,z,nx,ny,nz,i)=>i%2?'#e8202c':'#ffffff'}:{}),d:{r:star,side:'z-',c:[0,.84],s:[.26,.26]}}),'torso',[0,0,.14]);
+  arms(b,{r:[.085,.08,.07],mat:M.soft(CREAM),hand:mitt(b,M.soft(PINK),.095)});
+  b.part(torus(.17,.075,6,12).rotateX(1.57),M.soft(ORG,{k:.9}),'torso',[0,1.05,.14],[.1,0,0],[1.1,1,1.05]);
+  b.part(blob(.1,.085,.08,7,5),M.soft(P.KNOT,{k:.5}),'torso',[.05,1.05,.33]);
+  b.at(0,1.43,.1,()=>{b.part(blob(.47,.375,.4,20,13,(v,d)=>{const lo=Math.max(0,-d.y);v.x*=1+.09*Math.max(0,1-Math.abs(d.y+.3)*1.6);v.z*=1-.1*lo;if(d.y<-.55)v.y*=.93;if(d.z<0)v.z*=.95}),M.soft(PINK,{ao:.2,...(sk=='aurum'?{c:koi}:{}),d:[{r:face,side:'z-',c:[0,-.02],s:[.86,.72],ch:1},{r:freck,side:'z+',c:[0,.06],s:[.62,.46]}]}),'head');
+   // soft fin running over the skull and down the back
+   const hat=sk=='lifeguard'||sk=='astro'||sk=='pirate';if(!hat&&sk!='berry')b.part(ext([[-.34,.1],[-.24,.33],[-.17,.25],[-.05,.4],[.03,.28],[.18,.34],[.22,.2],[.4,.17],[.36,.02],[.46,-.08],[.34,-.18],[.2,-.1],[0,.05],[-.2,.02]].map(([x,y])=>[x,y]),.05,.015).rotateY(-Math.PI/2),M.soft(P.FIN,{k:.6}),'head',[0,.13,.09]);
+   // goggles pushed up on the forehead
+   if(!hat){b.part(torus(.45,.035,5,20).rotateX(1.57),M.dark('#3a2440',{ao:0}),'head',[0,.13,0],[.2,0,0],[1,1.2,.88]);b.part(ext([[-.07,-.05],[.07,-.05],[.07,.05],[-.07,.05]],.05,.01),M.paint(YEL),'head',[0,.045,.42],[-.1,0,0]);
+   both(q=>{b.part(lathe([[.1,-.05],[.15,-.04],[.155,.05],[.125,.075],[.11,.05]],12).rotateX(-1.57),M.paint(YEL,{k:.6}),'head',[q*.155,.245,-.27],[.75,q*.18,0]);b.part(blob(.118,.118,.05,10,6),M.gloss('#4ff0ff',{e:.35,ao:0}),'head',[q*.158,.272,-.3],[.75,q*.18,0])});
+   }both((q,s)=>{for(let i=0;i<3;i++){const n=b.bone('gill'+s+i,'head',q*(.4-.03*i),.17-i*.14,.06),a=[.8,1.32,1.8][i],p=[q*(.4-.03*i),.17-i*.14,.06],L=[.46,.5,.38][i];b.part(leaf(L,.135,5,.035,.42),M.soft('',{k:0,ao:0,c:(x,y)=>{const r=Math.hypot(x-p[0],y-p[1])/L;return r<.4?P.FIN:r<.75?HOT:P.GTIP}}),n,p,[.12,0,-q*a]);b.part(tube([[0,0,0],[0,L*.5,0],[0,L*.85,0]],[.055,.035,.015],3,5,{up:[0,0,1]}),M.soft(PINK,{ao:0}),n,p,[.12,0,-q*a]);
+    b.meta.chains.push({bones:[n],q,w:15-i*2,zeta:.24,wind:.55,gz:.3,gyz:-.55,gx:0,gh:.8*q,flap:[.13,9+i,1.3],sway:[.07,2.2],ph:i*1.3+q})}})});
+  // two scarf tails
+  for(const[k,x,l]of(o.stand?[[0,-.07,.27],[1,.1,.22]]:[[0,-.07,.15],[1,.1,.12]])){const bs=[0,1,2,3].map(i=>b.bone('sc'+k+i,i?'sc'+k+(i-1):'torso',x,1.04,.36+i*l));b.part(tube([[x,1.04,.3],[x,1.04,.36+l*2],[x,1.04,.36+l*4]],[.06,.085,.095,.1,.11],10,6,{flat:.28,up:[0,1,0],lin:true}),M.soft('',{k:.6,ao:0,c:(X,y,z)=>z>.36+l*3.55?CREAM:z>.36+l*3.1?P.SCF:ORG}),b.chain(bs));b.meta.chains.push({bones:bs,w:12,zeta:.32,rest:[-.05,0],droop:.95,curl:.12,flap:[.26,13,.6],gx:-.7,gy:-.8,ph:k*1.7,windz:k?.3:-.34})}dress.axo(b,sk,P)})},
+ // menu: waves, does a little shimmy, admires its gills
+ idle(r,P,t){const u=t%7;if(u>4.4&&u<6.6){const f=Math.sin(t*11);r.reach(1,1,.62+f*.2,.95,.1);P.hr=-.22;P.lean=-.12;P.hy=-.15}else if(u>1.6&&u<3){P.lift+=Math.abs(Math.sin(t*8))*.07;P.hr=Math.sin(t*8)*.16;P.lean=-Math.sin(t*8)*.12}}
+};
+
+export const vehicle={id:'axo_kart',kind:'kart',owner:'axo',seat:[0,.72,.14],wheels:[{x:.74,z:-.98,r:.31,w:.28},{x:.8,z:.8,r:.38,w:.36}],exh:[.5,1.1,1.55],engine:{f:38,a:.007},
+ vehicle(b,o){const{PINK,HOT,TEAL,YEL,ORG,CREAM}={...PAL,...o.tint};
+  const no=b.decal(32,32,g=>{oval(g,CREAM,16,16,15);num(g,'8',9,5,3,'#0a6f86')});
+  const hub=b.decal(24,24,g=>{oval(g,YEL,12,12,12);oval(g,'#fff6d8',12,12,8);for(let i=0;i<5;i++){const a=i*1.257;oval(g,'#0f98a8',12+Math.cos(a)*6,12+Math.sin(a)*6,2.2)}});
+  const tank=b.decal(32,32,g=>{oval(g,'#0fd6ff',16,16,16);oval(g,'#8ff6ff',16,18,11);for(const[x,y,r]of[[9,20,3],[20,12,4],[22,23,2],[13,9,2],[16,25,3]]){ring(g,'#ffffff',x,y,r,1.2)}});
+  const star=b.decal(20,20,g=>{oval(g,'#ffd034',10,10,3.5);for(let i=0;i<5;i++){const a=i*1.257-1.57;oval(g,'#ffd034',10+Math.cos(a)*6,10+Math.sin(a)*6,3)}});
+  /* buggy: fat, rounded, no straight lines */
+  const c={c:(x,y,z,nx,ny,nz,i,k)=>k>8&&k<15?CREAM:TEAL};
+  b.part(hull([[-1.5,.4,.1,.08],[-1.42,.42,.3,.17],[-1.2,.46,.43,.24],[-.75,.48,.5,.25],[-.2,.45,.5,.23],[.4,.46,.54,.25],[.85,.54,.54,.32],[1.12,.56,.46,.3],[1.24,.56,.3,.22]].map(s=>[...s,2.5]),16),M.paint('',{...c,k:.9,d:[{r:no,side:'y-front',c:[0,0,-.98],s:[.52,.52]},{r:star,side:'x+',c:[0,.5,.05],s:[.34,.34]},{r:star,side:'x-',c:[0,.5,.05],s:[.34,.34]}]}));
+  cockpit(b,.7,.1,.37,.44,YEL);
+  const fen=(q,w,rx,ry,rz,bone)=>b.part(blob(rx,ry,rz,14,9,v=>{const k=v.y/ry;if(k<.45&&k>.1)v.y=ry*.3;else v.y=Math.max(v.y,.06);if(v.z>0)v.z*=1.1}),M.paint('',{k:.9,c:(x,y,z,nx,ny,nz,i)=>i<5?YEL:TEAL}),'chassis',[q*(w.x+.01),w.r,w.z]);
+  both(q=>{const[f,,r]=b.meta.wheels;fen(q,f,.2,.42,.45);fen(q,r,.25,.5,.54);
+   lamp(b,q*.27,.56,-1.36,.105,YEL);b.part(tube([[q*.2,.26,-1.45],[q*.5,.27,-1.44],[q*.68,.3,-1.32]],.06,4,7),M.paint(YEL));
+   light(b,q*.75,.62,1.33,.1,.06,'#ff2438',YEL);
+   b.part(tube([[q*.4,.5,1.05],[q*.5,.62,1.3],[q*.5,.98,1.33],[q*.5,1.1,1.42],[q*.5,1.1,1.56]],[.06,.06,.06,.075,.085],9,8,{up:[1,0,0]}),M.paint('',{k:.8,c:(x,y,z)=>z>1.46?ORG:YEL}));b.part(cyl(.06,.06,.02,8).rotateX(1.57),M.glow('#ff8a3a',.7,{ch:3}),'chassis',[q*.5,1.1,1.565])});
+  b.part(tube([[-.22,.26,-1.45],[0,.25,-1.47],[.22,.26,-1.45]],.06,3,7),M.paint(YEL));
+  // glowing bubble tank on the tail, and the lifebuoy that doubles as a seat back
+  b.part(cyl(.2,.2,.05,14).rotateX(1.57),M.glow('#0fd6ff',.4,{ch:3,d:{r:tank,side:'z+',c:[0,0],s:[.42,.42],ch:3}}),'chassis',[0,.55,1.25]);b.part(torus(.22,.05,6,14),M.paint(YEL),'chassis',[0,.55,1.25]);
+  b.part(torus(.31,.095,7,20),M.soft('',{k:.9,ao:.15,c:(x,y)=>Math.abs(Math.sin(Math.atan2(y-.98,x)*2))>.72?'#fffaf0':ORG}),'chassis',[0,.98,.66],[-.16,0,0]);
+  b.part(cyl(.27,.27,.05,14).rotateX(1.57),M.paint('#0f98a8',{d:{r:no,side:'z+',c:[0,0],s:[.46,.46]}}),'chassis',[0,.97,.67],[-.16,0,0]);
+  wheels(b,{hub,rim:YEL,cap:ORG,tyre:'#2b2838'});steering(b,{c:'#fff4dc',hub:ORG});},
+};

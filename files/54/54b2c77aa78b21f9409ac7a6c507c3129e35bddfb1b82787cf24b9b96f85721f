@@ -1,0 +1,89 @@
+// Sugar Rush Works kit: textures, sweets, machines, staff. The factory itself is put together in candy.js.
+import {T,R,rr,tex,speck,std,glow,add,box,cyl,ico,sph} from '../util.js';
+import {PX} from '../render.js';import {Geo,uT,uCheer,crowdMat} from './dino_kit.js';
+export {Geo,uT,uCheer,crowdMat};
+export const uM={value:0};                                                                        // machine clock: runs double speed on lap 3
+const cache=new Map(),TAU=Math.PI*2,H90=Math.PI/2,memo=(k,f)=>{if(!cache.has(k))cache.set(k,f());return cache.get(k)};
+export const resetKit=()=>cache.clear();
+export const C=(c,o)=>memo('c'+c+JSON.stringify(o||0),()=>std(c,{roughness:.34,flatShading:false,...o}));             // enamel, flat faces
+export const S=c=>memo('s'+c,()=>std(c,{roughness:.34,flatShading:false}));                       // glossy sweets, smooth
+export const CU=c=>memo('m'+c,()=>std(c||'#e09a68',{roughness:.34,flatShading:false})); // copper
+export const G=(c,i=2)=>memo('g'+c+i,()=>glow(c,i));
+export const VC=(o={})=>memo('v'+JSON.stringify(o),()=>std('#fff',{vertexColors:true,side:T.DoubleSide,roughness:.6,...o}));
+export const SWEET=['#ff6fae','#4fd0b4','#ffc94a','#a884f0','#ff8a5a','#5ab8f0','#fff0dc'];
+
+/* ================= textures ================= */
+// enamel tiles, two shades, bevelled
+export const tiles=()=>tex(64,64,g=>{for(let j=0;j<2;j++)for(let i=0;i<2;i++){const x=i*32,y=j*32;g.fillStyle=(i+j)%2?'#d2d2d6':'#f8f8f8';g.fillRect(x,y,32,32);g.fillStyle='rgba(255,255,255,.7)';g.fillRect(x+1,y+1,30,2);g.fillRect(x+1,y+1,2,30);g.fillStyle='rgba(60,20,70,.22)';g.fillRect(x+30,y,2,32);g.fillRect(x,y+30,32,2)}});
+// rubber belt: ribs and one bold chevron
+export const belt=()=>tex(64,64,g=>{g.fillStyle='#d8d4e0';g.fillRect(0,0,64,64);for(let y=0;y<64;y+=8){g.fillStyle='rgba(20,0,40,.2)';g.fillRect(0,y,64,2);g.fillStyle='rgba(255,255,255,.22)';g.fillRect(0,y+2,64,1)}g.fillStyle='#ffffff';for(let x=0;x<64;x++){const d=Math.abs(x-31.5)*.62|0;g.fillStyle='#fff';g.fillRect(x,14+d,1,13);g.fillStyle='rgba(255,120,180,.55)';g.fillRect(x,14+d,1,13)}});
+export const swirl=()=>tex(128,128,g=>{const c=['#ffffff','#f4c4dc','#ffffff','#e8a8cc'];for(let y=0;y<128;y++)for(let x=0;x<128;x++){const u=x/128+.1*Math.sin(y/128*TAU)+.03*Math.sin(y/32*TAU);g.fillStyle=c[((Math.floor(u*12)%4)+4)%4];g.fillRect(x,y,1,1)}});
+export const sugar=()=>tex(64,64,speck('#ececec',['#fff','#dcdce0','#e4e4e8','#fafafa'],1300));
+export const sprinkles=(base='#f2f2f2',n=70)=>tex(128,128,g=>{speck(base,['#fff','#e4e4e8'],700)(g,128,128);for(let i=0;i<n;i++){g.fillStyle=SWEET[i%6];const x=R()*120|0,y=R()*120|0;if(i&1)g.fillRect(x,y,7,3);else g.fillRect(x,y,3,7)}});
+export const ice=()=>tex(64,64,g=>{speck('#eef4f6',['#fff','#dfeaf0'],500,2)(g,64,64);g.strokeStyle='#fff';g.lineWidth=2;for(let i=0;i<6;i++){g.beginPath();let x=R()*64,y=R()*64;g.moveTo(x,y);for(let k=0;k<3;k++)g.lineTo(x+=rr(-16,16),y+=rr(-16,16));g.stroke()}});
+export const waffle=()=>tex(64,64,g=>{g.fillStyle='#fff';g.fillRect(0,0,64,64);for(let j=0;j<2;j++)for(let i=0;i<2;i++){const x=i*32,y=j*32;g.fillStyle='#c89a70';g.fillRect(x+4,y+4,26,26);g.fillStyle='#e2bd94';g.fillRect(x+7,y+7,23,23);g.fillStyle='#fff0d8';g.fillRect(x,y,32,2)}});
+// gumballs behind glass
+export const balls=()=>memo('balls',()=>tex(128,128,g=>{g.fillStyle='#a04a80';g.fillRect(0,0,128,128);for(let j=0;j<9;j++)for(let i=0;i<8;i++){const x=i*16+(j%2)*8,y=j*16;for(const ox of[0,128]){g.fillStyle=SWEET[(i*3+j*5)%7];g.beginPath();g.arc(x-ox+8,y,9,0,TAU);g.fill();g.fillStyle='rgba(255,255,255,.75)';g.fillRect(x-ox+4,y-5,3,3)}}}));
+export const stripes=(a,b)=>memo('st'+a+b,()=>tex(32,32,g=>{for(let y=0;y<32;y++)for(let x=0;x<32;x++){g.fillStyle=((x+y)>>3)%2?a:b;g.fillRect(x,y,1,1)}}));
+export const fields=()=>tex(128,128,g=>{const c=['#8ed0a8','#a8dcb0','#f0c0d4','#c8b8ec','#f4e0a0','#98d8c8'];for(let j=0;j<4;j++)for(let i=0;i<4;i++){g.fillStyle=c[(i*2+j*3+(i*j))%6];g.fillRect(i*32,j*32,32,32);g.fillStyle='rgba(255,255,255,.25)';for(let k=0;k<32;k+=6)(i+j)%2?g.fillRect(i*32+k,j*32,2,32):g.fillRect(i*32,j*32+k,32,2);g.fillStyle='#6cb890';g.fillRect(i*32,j*32,32,2);g.fillRect(i*32,j*32,2,32)}});
+// atlas: top half = name board, bottom left = chevrons, bottom right = PIPE arrow
+export const signTex=()=>memo('sign',()=>tex(512,256,g=>{g.fillStyle='#ff6fae';g.fillRect(0,0,512,128);g.fillStyle='#fff4e0';g.fillRect(0,5,512,6);g.fillRect(0,117,512,6);g.font='900 74px Arial, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#8a2a68';g.fillText('SUGAR RUSH',260,71);g.fillStyle='#fff8ec';g.fillText('SUGAR RUSH',256,66);
+ g.fillStyle='#fff0dc';g.fillRect(0,128,256,128);g.fillStyle='#e84a94';for(const x of[20,96,172])for(let i=0;i<48;i++){const d=i<24?i:47-i;g.fillRect(x+d*1.5,144+i*2,30,2)}
+ g.fillStyle='#4a2a5c';g.fillRect(256,128,256,128);g.fillStyle='#8affd8';for(let i=0;i<44;i++){const d=i<22?i:43-i;g.fillRect(300+d*3,148+i*2,60,2)}}));
+export const plate=(k,w,h,flip)=>{const g=new T.PlaneGeometry(w,h),u=g.attributes.uv,[a,b,c,d]=k=='start'?[0,1,.5,1]:k=='chev'?[0,.5,0,.5]:[.5,1,0,.5];for(let i=0;i<4;i++){let x=u.getX(i);if(flip)x=1-x;u.setXY(i,a+x*(b-a),c+u.getY(i)*(d-c))}return g};
+export const poolTex=()=>memo('pool',()=>tex(64,64,g=>{const q=g.createRadialGradient(32,32,2,32,32,31);q.addColorStop(0,'rgba(255,255,255,1)');q.addColorStop(.6,'rgba(255,255,255,.5)');q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(0,0,64,64)}));
+
+/* ================= instanced sweets: pure red vertices take the instance colour ================= */
+const TI='#ff0000';
+export const tintGeo=g=>{const b=g.done(),c=b.attributes.color,n=c.count,a=new Float32Array(n);for(let i=0;i<n;i++)if(c.getX(i)>.99&&c.getY(i)<.01&&c.getZ(i)<.01){a[i]=1;c.setXYZ(i,1,1,1)}b.setAttribute('aTint',new T.BufferAttribute(a,1));b.deleteAttribute('aA');b.deleteAttribute('aJ');return b};
+export const tintMat=()=>{const m=std('#fff',{vertexColors:true,roughness:.32,side:T.DoubleSide});m.onBeforeCompile=s=>{s.vertexShader='attribute float aTint;\n'+s.vertexShader.replace('#include <color_vertex>',`vColor=vec4(color,1.);
+ #ifdef USE_INSTANCING_COLOR
+ vColor.rgb=mix(color,color*instanceColor.rgb,aTint);
+ #endif`)};m.customProgramCacheKey=()=>'candytint';return m};
+// 14 m striped cane with a crook
+export function caneGeo(){const g=new Geo(),P=[];for(let i=0;i<=13;i++)P.push([0,i*.82,0,.72,.72]);for(let i=1;i<=8;i++){const a=i/8*Math.PI*1.08;P.push([2.4-Math.cos(a)*2.4,10.66+Math.sin(a)*2.4,0,.72,.72])}
+ g.tube(P,7,(i,w,q)=>{const f=q>0?w:TAU-w;return((i+f/TAU*4)|0)%4<2?TI:'#fff8f0'});return tintGeo(g)}
+// lollipop: 9 m stick, 2.8 m disc with a spiral
+export function lollyGeo(){const g=new Geo(),n=20,m=3,r=2.9,y=9.4;g.part(cyl(.2,.24,8,6),'#fff8f0',0,3.6,0);const p=(i,k,z)=>{const a=i/n*TAU+(k/m)**.8*1.5,q=r*k/m;return[Math.sin(a)*q,y+Math.cos(a)*q,z*(1-.45*(k/m)**2)]};
+ for(const z of[-.55,.55])for(let i=0;i<n;i++)for(let k=0;k<m;k++){g.c.set((i>>1)%2?TI:'#fff8f0');const A=p(i,k,z),B=p(i+1,k,z),D=p(i,k+1,z),E=p(i+1,k+1,z);for(const v of z>0?[A,D,B,B,D,E]:[A,B,D,B,E,D])g.v(v)}
+ for(let i=0;i<n;i++){g.c.set(TI);const A=p(i,m,-.55),B=p(i+1,m,-.55),D=p(i,m,.55),E=p(i+1,m,.55);for(const v of[A,B,D,B,E,D])g.v(v)}return tintGeo(g)}
+export function dropGeo(){const g=new Geo();g.part(new T.LatheGeometry([[1.05,0],[1.1,.2],[.92,1],[.62,1.55],[.25,1.78],[0,1.8]].map(p=>new T.Vector2(...p)),7),TI);return tintGeo(g)}
+// wrapped sweet lying on a belt
+export function wrapGeo(){const g=new Geo();g.part(sph(.75,7,5),TI,0,.75,0,0,0,0,1,.85,1);for(const q of[-1,1])g.part(new T.ConeGeometry(.6,.8,6),'#fff4e4',q*1.02,.75,0,0,0,q*H90,1,1,1);return tintGeo(g)}
+// ice lolly 6.4 m, two-tone with a bite of frost on top
+export function icePopGeo(){const g=new Geo();g.part(box(.7,2.6,.35),'#e8c49a',0,1,0);g.part(box(2.6,3.2,1.1),TI,0,3.7,0);g.part(cyl(1.3,1.3,1.1,10),'#f4fbff',0,5.3,0,H90);for(const x of[-.65,.65])g.part(box(.35,2.4,.14),'#ffffff',x,3.7,.58);g.part(box(2.62,.4,1.12),'#ffffff',0,4.1,0);return tintGeo(g)}
+
+/* ================= staff (face -Z) ================= */
+// gumdrop robot for the stands
+export function fanBot(){const g=new Geo();g.part(new T.LatheGeometry([[.5,0],[.54,.16],[.44,.75],[.28,1.02],[0,1.1]].map(p=>new T.Vector2(...p)),7),TI,0,.22,0);g.part(cyl(.5,.42,.24,7),'#8a6ab0',0,.12,0);g.part(box(.56,.26,.2),'#3a2454',0,.86,-.3);for(const q of[-1,1]){g.part(box(.12,.12,.06),'#b8fff0',q*.13,.87,-.42);g.part(box(.13,.46,.13),'#d98a58',q*.55,.9,-.05,0,0,-q*.6)}g.part(cyl(.03,.03,.3,4),'#d98a58',0,1.42,0);g.part(sph(.1,5,4),'#ffd84a',0,1.6,0);return tintGeo(g)}
+// nervous marshmallow inspector for the stands
+export function fanMallow(){const g=new Geo();g.part(cyl(.42,.46,.95,8),'#fff6f2',0,.58,0);g.part(cyl(.34,.42,.12,8),'#ffffff',0,1.1,0);g.part(cyl(.3,.36,.2,8),TI,0,1.24,0);g.part(box(.5,.06,.3),TI,0,1.16,-.34);for(const q of[-1,1]){g.part(box(.12,.18,.05),'#3a2454',q*.14,.86,-.43);g.part(box(.16,.04,.05),'#3a2454',q*.17,1.01,-.43,0,0,q*.5);g.part(box(.16,.24,.26),'#5a3a70',q*.2,.08,0)}g.part(box(.18,.05,.05),'#3a2454',0,.66,-.44);g.part(box(.34,.42,.05),'#d9a06a',.4,.5,-.42,-.3);return tintGeo(g)}
+// 2.6 m inspector that walks
+export function inspector(p,hat='#ffc94a'){const legs=[],b=new T.Group();p.add(b);add(b,cyl(.86,.94,1.7,12),S('#fff2ee'),0,1.45,0);add(b,cyl(.66,.86,.22,12),S('#ffffff'),0,2.4,0);add(b,cyl(.94,.8,.2,12),S('#f4dcdc'),0,.55,0);add(b,cyl(.55,.7,.4,10),S(hat),0,2.66,0);add(b,box(1.2,.12,.6),S(hat),0,2.5,-.62);
+ for(const q of[-1,1]){add(b,sph(.21,8,6),S('#ffffff'),q*.32,1.92,-.8);add(b,box(.12,.16,.1),C('#3a2454'),q*.28,1.9,-1);add(b,box(.4,.1,.1),C('#3a2454'),q*.36,2.24,-.86,0,0,q*.45);const l=new T.Group();add(l,box(.34,.55,.5),C('#5a3a70'),q*.36,.27,0);p.add(l);legs.push(l)}
+ add(b,box(.4,.09,.08),C('#3a2454'),0,1.52,-.93);add(b,new T.ConeGeometry(.2,.7,4),C('#e84a94'),0,1.05,-.95,Math.PI);add(b,box(.8,1,.1),C('#d98a58'),.62,1.1,-1.02,-.35);add(b,box(.62,.8,.1),C('#ffffff'),.62,1.12,-1.09,-.35);return{b,legs}}
+// big gumdrop robot working a machine; returns the arms so they can move
+export function dropBot(p,c){add(p,new T.LatheGeometry([[1.9,0],[2,.5],[1.7,2.7],[1.05,3.9],[0,4.3]].map(q=>new T.Vector2(...q)),14),S(c),0,1,0);add(p,cyl(1.9,1.5,1,10),C('#8a6ab0'),0,.5,0);add(p,box(2.1,.9,.6),C('#3a2454'),0,3.4,-1.15);for(const q of[-1,1])add(p,box(.45,.45,.2),G('#b8fff0',1.5),q*.5,3.4,-1.5);add(p,cyl(.09,.09,1,5),CU(),0,5.6,0);add(p,sph(.32,7,5),G('#ffd84a',1.5),0,6.2,0);for(const q of[-1,1]){add(p,cyl(.28,.28,2.4,7),CU(),q*2.2,3,-.7,1);add(p,sph(.5,8,6),C('#fff0dc'),q*2.2,2.4,-1.8)}}
+
+/* ================= machines ================= */
+export const lathe=(P,n=16)=>new T.LatheGeometry(P.map(p=>new T.Vector2(...p)),n);
+export function tank(g,r,h,c,band='#fff0dc'){for(let i=0;i<4;i++)add(g,cyl(.35,.45,3,6),CU(),Math.sin(i*1.57+.78)*r*.8,1.5,Math.cos(i*1.57+.78)*r*.8);add(g,lathe([[0,1.4],[r*.6,1.8],[r,3.4],[r,h],[r*.8,h+r*.42],[r*.3,h+r*.62],[0,h+r*.64]],13),S(c));for(const k of[.18,.82])add(g,cyl(r+.2,r+.2,.7,13),CU(),0,3.4+(h-3.4)*k,0);add(g,cyl(r+.1,r+.1,h*.2,13),S(band),0,3.4+(h-3.4)*.5,0);
+ add(g,cyl(1.3,1.3,.5,12),CU(),0,3.4+(h-3.4)*.5,r+.1,H90);add(g,cyl(1,1,.56,12),C('#fff8ec'),0,3.4+(h-3.4)*.5,r+.14,H90);add(g,box(.16,.9,.1),C('#e84a94'),.16,3.55+(h-3.4)*.5,r+.46,0,0,-.6);add(g,cyl(.7,.7,3.4,9),CU(),0,h+r*.64+1.2,0)}
+// glass jar of gumballs
+export function jar(g,r,h,lid){const m=memo('jar',()=>std('#fff',{map:balls(),roughness:.12,flatShading:false})),b=cyl(r,r,h,15),u=b.attributes.uv;for(let i=0;i<u.count;i++)u.setXY(i,u.getX(i)*Math.round(r*.8),u.getY(i)*Math.round(h/8));add(g,b,m,0,h/2+.6,0);add(g,cyl(r+.3,r+.5,.9,15),S('#fff0dc'),0,.4,0);add(g,lathe([[r,h],[r*.96,h+1],[r*.6,h+2],[r*.62,h+2.6],[r*.8,h+2.7],[r*.8,h+4],[0,h+4.4]],13),S(lid),0,.4,0);add(g,sph(r*.2,9,7),S('#ffc94a'),0,h+5,0)}
+export function crate(g,w,h,d,c,rib,x=0,y=0,z=0,ry=0){const o=new T.Group();o.position.set(x,y,z);o.rotation.y=ry;g.add(o);add(o,box(w,h,d),C(c),0,h/2,0);add(o,box(w+.12,h+.06,w*.16),C(rib),0,h/2,0);add(o,box(w*.16,h+.08,d+.12),C(rib),0,h/2,0);for(const q of[-1,1])add(o,new T.TorusGeometry(w*.15,w*.05,4,6),C(rib),q*w*.16,h+w*.12,0,0,0,q*.5)}
+export const arch=(w,h,r,open,depth)=>{const s=new T.Shape();s.moveTo(-w,-.4);s.lineTo(-w,h);s.lineTo(w,h);s.lineTo(w,-.4);s.lineTo(r,-.4);s.lineTo(r,open);for(let i=1;i<=12;i++){const a=i/12*Math.PI;s.lineTo(Math.cos(a)*r,open+Math.sin(a)*r*.5)}s.lineTo(-r,-.4);return new T.ExtrudeGeometry(s,{depth,bevelEnabled:false}).translate(0,0,-depth/2)};
+
+/* ================= living materials ================= */
+// taffy rope across 34 m, stretching and sagging. y=0 is the hook height
+export function ropes(scene,M,cols){const g=new Geo(),n=30,S0=[];for(let i=0;i<=n;i++){const u=i/n*2-1;S0.push([u*17,0,0,1,1])}g.tube(S0,8,(i,w,q)=>{const f=q>0?w:TAU-w;return((i+f/TAU*6)|0)%6<3?TI:'#fff4ec'});const geo=tintGeo(g),m=std('#fff',{vertexColors:true,roughness:.22,side:T.DoubleSide});
+ m.onBeforeCompile=s=>{s.uniforms.uM=uM;s.vertexShader='uniform float uM;attribute float aTint;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+ {float ph=instanceMatrix[3].x*.4+instanceMatrix[3].z*.7,u=position.x/17.,k=.5+.5*sin(uM*1.15+ph),e=1.-u*u;float th=mix(1.7,.75,e*(.35+.65*k));transformed.yz*=th;transformed.y-=e*(3.4+4.2*k)+e*.35*sin(uM*3.+u*7.+ph);transformed.z+=e*.5*sin(uM*.8+ph);}`).replace('#include <color_vertex>',`vColor=vec4(mix(color,color*instanceColor.rgb,aTint),1.);`)};
+ m.customProgramCacheKey=()=>'taffy';const o=new T.InstancedMesh(geo,m,M.length);M.forEach((x,i)=>{o.setMatrixAt(i,x);o.setColorAt(i,new T.Color(cols[i%cols.length]))});o.frustumCulled=false;scene.add(o);return o}
+// steam puffs: each instance matrix is a vent, scale = size
+export function steam(scene,M){const m=std('#fff',{transparent:true,opacity:.62,flatShading:false,roughness:1,emissive:'#ffe8f4',emissiveIntensity:.25,depthWrite:false});m.onBeforeCompile=s=>{s.uniforms.uM=uM;s.vertexShader='uniform float uM;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+ {float p=fract(uM*.32+float(gl_InstanceID)*.3819);transformed*=sin(min(1.,p*1.25)*3.1416*.5)*(1.-smoothstep(.55,1.,p))*(1.+p);transformed.y+=p*5.;transformed.x+=p*p*1.6;}`)};m.customProgramCacheKey=()=>'puff';
+ const o=new T.InstancedMesh(ico(1,1),m,M.length);M.forEach((x,i)=>o.setMatrixAt(i,x));o.frustumCulled=false;o.renderOrder=2;scene.add(o);return o}
+// popping candy: bursts of square sparks
+export function fireworks(scene,C0){const P=[],D=[],K=[],A=[],c=new T.Color();C0.forEach((p,b)=>{c.set(SWEET[b%6]);for(let i=0;i<64;i++){const u=R()*2-1,a=R()*TAU,q=Math.sqrt(1-u*u),v=rr(8,15);P.push(p.x,p.y,p.z);D.push(Math.cos(a)*q*v,u*v,Math.sin(a)*q*v);const w=i%4?1.9:2.6;K.push(c.r*w+(i%4?0:.8),c.g*w+(i%4?0:.8),c.b*w+(i%4?0:.8));A.push(b*.618%1)}});const g=new T.BufferGeometry(),s=(k,a,n)=>g.setAttribute(k,new T.Float32BufferAttribute(a,n));s('position',P,3);s('dir',D,3);s('color',K,3);s('ph',A,1);
+ const o=new T.Points(g,new T.ShaderMaterial({uniforms:{uT,uPx:PX},transparent:true,depthWrite:false,vertexShader:`uniform float uT,uPx;attribute vec3 dir,color;attribute float ph;varying vec3 c;varying float a;void main(){float t=fract(uT*.55+ph);vec3 p=position+dir*(1.-exp(-t*4.))-vec3(0.,7.*t*t,0.);vec4 v=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*v;gl_PointSize=uPx*clamp(430./-v.z,2.,8.);c=color;a=1.-smoothstep(.55,1.,t);}`,fragmentShader:`varying vec3 c;varying float a;void main(){if(a<.02)discard;gl_FragColor=vec4(c,a);}`}));o.frustumCulled=false;o.renderOrder=3;scene.add(o);return o}

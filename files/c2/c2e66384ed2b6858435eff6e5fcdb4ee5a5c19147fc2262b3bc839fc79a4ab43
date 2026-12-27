@@ -1,0 +1,197 @@
+// The Underground, part 1: the station hall (s 3170-140) and the great shaft with the Corkscrew round the reactor (s 140-680).
+// Everything is built in world coordinates in a few big baked groups: seen from half the map, so it must stay cheap.
+import {T,R,rr,ss,add,box,cyl,bake} from '../util.js';
+import {SHAFT,RING,CORE} from './under_layout.js';import {gateUp} from './roadkit.js';
+const [CX,CZ]=SHAFT,DEG=Math.PI/180,Y=58;
+// the vault: half an ellipse from the wall behind the tracks to the balconies. ribs every 12 m, one of them right over the line
+const XC=4,SPAN=38,SPRING=66,RISE=28,Z0=96,Z1=-60,BAY=12;
+const vault=(th,d=0)=>[XC+(SPAN+d)*Math.cos(th*DEG),SPRING+(RISE+d)*Math.sin(th*DEG)];
+/** places for the crowd: [x,y,z,ry], looking at the road (a figure that faces -z at ry 0) */
+export const spots=(()=>{const S=[],h=n=>{const v=Math.sin(n*127.1)*43758.5;return v-Math.floor(v)},put=(x,y,z,ry,i)=>S.push([x+h(i)*.5,y,z+h(i+50)*1.4-.7,ry+(h(i+90)-.5)*.5]);let i=0;
+ for(let z=80;z>=-50;z-=5.8)put(18.6,Y+.05,z,Math.PI/2,i++);      // ground floor, right at the barrier
+ for(let z=78;z>=-24;z-=5.5)put(25.3,64.15,z,Math.PI/2,i++);      // first balcony
+ for(let z=74;z>=-22;z-=8.5)put(32.3,70.15,z,Math.PI/2,i++);      // second balcony
+ for(const x of[-22,-13,-6,3,11,19])put(x,72.3,49,0,i++);         // footbridge, looking down the straight
+ return S})();
+
+export function station(U){
+ const{scene,tr,X,Q,K,strip,mats}=U,{V,H90,TAU,metal,iron,lamp,mood,slab,truss,pipe,STEEL,DARK,PALE,COLD,RED,AMBER}=K;
+ const core=tr.road(CORE),movers=[];
+ // ring lights of the shaft: dark, then lit from the top down when the power comes back. uK 0..1 = how far down
+ const uK={value:0},ringM=new T.MeshBasicMaterial({color:new T.Color(COLD).multiplyScalar(1.45)});
+ ringM.onBeforeCompile=s=>{Object.assign(s.uniforms,{uK,uRd:mood.red,uTm:mood.time});s.vertexShader='varying float vH;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvH=(modelMatrix*vec4(position,1.)).y;');s.fragmentShader='uniform float uK,uRd,uTm;varying float vH;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ {float on=smoothstep(0.,.09,uK*1.15-(118.-vH)/164.),b=.6+.4*sin(uTm*2.6+vH*.06);diffuseColor.rgb*=.10+.90*on;float L=max(diffuseColor.g,diffuseColor.b);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.13,.07)*L*b*1.1,uRd*.92);}`)};ringM.onBeforeCompile.toString=()=>'underring';
+ const two=metal('#4b545f',{side:T.DoubleSide}),M=metal(STEEL),D=metal(DARK),P=metal(PALE),G2=metal('#3a424d');
+ /* ---- small builders ---- */
+ const big=(make,{cast=false,far=0}={})=>{const g=new T.Group();make(g);if(!cast)g.traverse(o=>{if(o.isMesh)o.castShadow=false});const b=bake(g);scene.add(b);if(far)movers.push({b,far});return b};
+ const bar=(g,a,b,w,d,m)=>add(g,box(Math.hypot(b[0]-a[0],b[1]-a[1])+w*.4,w,d),m,(a[0]+b[0])/2,(a[1]+b[1])/2,a[2]??0,0,0,Math.atan2(b[1]-a[1],b[0]-a[0]));
+ // solid from quads that always face away from the middle c
+ const solid=(F,uvs=6)=>{const p=[],u=[],a=V(),b=V(),n=V(),m=V();for(const[q,c]of F){a.subVectors(q[1],q[0]);b.subVectors(q[3],q[0]);n.crossVectors(a,b);m.copy(q[0]).add(q[1]).add(q[2]).add(q[3]).multiplyScalar(.25).sub(c);const f=n.dot(m)<0,w=q[0].distanceTo(q[1])/uvs,h=q[0].distanceTo(q[3])/uvs,o=q[4]||0,t=[[0,0],[w,0],[w,h],[0,h]].map(([x,y])=>[x+o,y]);for(const i of f?[0,2,1,0,3,2]:[0,1,2,0,2,3]){p.push(q[i].x,q[i].y,q[i].z);u.push(...t[i])}}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(u,2));g.computeVertexNormals();return g};
+ // piece of a ring round the shaft, angles as in the layout (0 = west, clockwise from above). dy = metres of drop per degree
+ const pol=(a,r,y)=>V(CX-Math.cos(a*DEG)*r,y,CZ-Math.sin(a*DEG)*r);
+ const arc=(r0,r1,y0,y1,a0,a1,{st=5,dy=0,uv=6,o=[CX,CZ]}={})=>{const n=Math.max(1,Math.round((a1-a0)/st)),F=[],P=(a,r,y)=>{const p=pol(a,r,y-dy*(a-a0));p.x+=o[0]-CX;p.z+=o[1]-CZ;return p};for(let i=0;i<n;i++){const a=a0+(a1-a0)*i/n,b=a0+(a1-a0)*(i+1)/n,c=P((a+b)/2,(r0+r1)/2,(y0+y1)/2),S=[[r0,y0],[r1,y0],[r1,y1],[r0,y1]];for(let k=0;k<4;k++){const s=S[k],t=S[(k+1)%4],q=[P(a,...s),P(b,...s),P(b,...t),P(a,...t)];q[4]=a*DEG*r0/uv;F.push([q,c])}for(const[e,u]of[[a,i==0],[b,i==n-1]])if(u&&a1-a0<359)F.push([S.map(s=>P(e,...s)),c])}return solid(F,uv)};
+ /** group standing in the shaft at an angle, local +x = outwards */
+ const spoke=(g,a)=>{const o=new T.Group();o.position.set(CX,0,CZ);o.rotation.y=Math.PI-a*DEG;g.add(o);return o};
+ // tapered arm along local x
+ const wing=(r0,a0,b0,w0,r1,a1,b1,w1)=>{const v=[[r0,a0,-w0],[r0,a0,w0],[r0,b0,w0],[r0,b0,-w0],[r1,a1,-w1],[r1,a1,w1],[r1,b1,w1],[r1,b1,-w1]].map(q=>V(...q)),c=v.reduce((s,p)=>s.add(p),V()).multiplyScalar(1/8);return solid([[0,1,2,3],[4,5,6,7],[0,1,5,4],[3,2,6,7],[1,2,6,5],[0,3,7,4]].map(f=>[f.map(i=>v[i]),c]),5)};
+
+ /* ================= THE STATION HALL ================= */
+ const zs=[];for(let z=Z0;z>=Z1;z-=BAY)zs.push(z);
+ const skin=[180,166,152,138,124,110,96,82,68],SKIN=(g,k,i)=>{const A=vault(skin[k],.75),B=vault(skin[k+1],.75);add(g,slab(Math.hypot(B[0]-A[0],B[1]-A[1])-.6,.35,BAY-.5,7),metal(k%2?'#667180':'#586372'),(A[0]+B[0])/2,(A[1]+B[1])/2,zs[i]-BAY/2,0,0,Math.atan2(B[1]-A[1],B[0]-A[0]))};
+ // ribs: lattice arches, the only thing up here that throws shadows (bars of light and dark across the road)
+ const ribs=big(g=>{
+  // every second bay of the skin throws a shadow too, the others half of one: the floor goes light, dark, light, dark, in step with the lamps
+  for(let k=0;k<8;k++)for(let i=0;i<zs.length-1;i++)if(!(i%2)||k%2)SKIN(g,k,i);
+  for(const z of zs){const end=z==Z0||z==Z1,N=22,o=vault,w=end?1.5:.9;for(let i=0;i<N;i++){const a=i/N*180,b=(i+1)/N*180,A=o(a,.3),B=o(b,.3),C=o(a,-1.9),E=o(b,-1.9);bar(g,[...A,z],[...B,z],.5,w,M);bar(g,[...C,z],[...E,z],.42,w,P);}
+   for(const q of[-1,1]){const x=XC+q*(SPAN-.8);add(g,slab(2.7,q<0?20:12,w+.7,4),M,x,q<0?56.5:60.5,z);add(g,box(3.3,1.2,w+1.4),D,x,66,z)}}
+  for(const th of[24,48,72,90,108,132,156]){const[x,y]=vault(th,-.4);add(g,box(.5,.5,Z0-Z1),D,x,y,(Z0+Z1)/2,0,0,th*DEG)}},{cast:true}); // purlins
+ big(g=>{const zc=(Z0+Z1)/2,len=Z0-Z1;for(const z of zs)for(let i=0;i<22;i++){const a=i/22*180,b=(i+1)/22*180,F=vault((a+b)/2,-1.9);bar(g,[...vault(a,.3),z],[...F,z],.24,.3,M);bar(g,[...F,z],[...vault(b,.3),z],.24,.3,M)} // webs, too thin for a shadow
+  // skin: closed over the tracks and the road, open to the city on the right. Long slits of light run towards the reactor
+  for(let k=0;k<8;k++){if(!(k%2))for(let i=1;i<zs.length-1;i+=2)SKIN(g,k,i);const A=vault(skin[k],.75),B=vault(skin[k+1],.75),an=Math.atan2(B[1]-A[1],B[0]-A[0]);
+   if(k){add(g,box(.42,.2,len-1),lamp(COLD,k%3==1?1.45:.7),A[0],A[1]-.35,zc,0,0,an);add(g,box(1.4,.2,len),D,A[0],A[1]+.25,zc,0,0,an)}}
+  // glazing bars on the open side
+  for(let i=0;i<zs.length-1;i++)for(const d of[4,8])for(const[a,b]of[[4,24],[24,44],[44,64]])bar(g,[...vault(a),zs[i]-d],[...vault(b),zs[i]-d],.2,.2,G2);
+  /* left wall behind the tracks: a bay of pipes, a bay with a lit niche, turn and turn about */
+  add(g,slab(1.2,20,len,8),metal('#6f7b8a'),-34.7,56.4,zc);for(let i=0;i<zs.length-1;i++){const z=zs[i]-BAY/2;if(i%2){add(g,box(.5,7,7.4),D,-34,61.6,z);add(g,box(.3,5.6,5.8),metal('#7d8b9b'),-33.75,61.6,z);for(const d of[-3.2,3.2])add(g,box(.25,5.6,.28),lamp(COLD,1.25),-33.6,61.6,z+d);for(const d of[-1.5,0,1.5])add(g,box(.2,5.6,.25),D,-33.5,61.6,z+d);add(g,box(.9,.5,8),M,-33.7,65.3,z)}
+   else{for(const d of[-3.4,-1.9,-.8]){pipe(g,[[-33.6,50,z+d],[-33.6,66.5,z+d]],d<-3?.62:.36,d<-3?'#8d99a8':'#74808e')}add(g,box(.8,2.2,3),M,-33.7,59.6,z+2.6);add(g,box(.1,.3,1.8),lamp(RED,1.5,'keep'),-33.25,60.2,z+2.6)}}
+  add(g,box(.35,.3,len),lamp(COLD,1),-33.5,67.4,zc);
+  /* decks: the slab that carries road and concourse, the bridge under the tracks */
+  add(g,slab(58.2,3.4,len+4,8),metal('#4a525d'),13.3,55.7,zc);add(g,slab(20,2.4,len+30,8),D,-25,48.3,zc-10);
+  for(const z of zs)add(g,box(78,2.2,1.4),D,4,50.7,z);
+  add(g,slab(24.6,.5,len,5),metal('#848d99'),29.6,57.8,zc);add(g,box(.7,.06,len),K.striped(),17.75,58.08,zc);
+  /* right side: concourse, two balconies, stairs */
+  const za=90,zb=-28,bl=za-zb,bm=(za+zb)/2;for(const[y,x]of[[64,24],[70,31]]){add(g,slab(42-x,.7,bl,5),metal('#7d8692'),(42+x)/2,y-.2,bm);add(g,box(.5,1.1,bl),D,x+.1,y-.5,bm);add(g,box(.13,.2,bl),lamp(COLD,1.35),x-.2,y-.45,bm);
+   for(const h of[.5,1.1])add(g,box(.09,.09,bl),iron(PALE),x+.3,y+.15+h,bm);for(let z=za;z>=zb;z-=3)add(g,box(.1,1.1,.1),iron(PALE),x+.3,y+.7,z)}
+  for(let z=84;z>=-24;z-=BAY){add(g,slab(.9,5.8,.9,3),M,25.2,60.9,z);add(g,box(1.7,.6,1.7),D,25.2,63.2,z);add(g,slab(.8,11.8,.8,3),M,32,63.9,z);K.striplight(g,29.4,63.3,z-6,7,H90);K.striplight(g,36.8,69.3,z-6,7,H90)}
+  for(const[x,y,z]of[[22.6,Y,62],[22.6,Y,14],[29.6,64,40],[29.6,64,-8]]){for(let i=0;i<12;i++)add(g,box(2.4,.26,.98),metal('#8b95a3'),x,y+.4+i*.5,z-i*.9);const t=Math.atan2(5.5,9.9);for(const q of[-1,1]){add(g,box(.12,.5,11.4),M,x+q*1.24,y+3.1,z-5,t);add(g,box(.09,.09,11.4),iron(PALE),x+q*1.24,y+4.3,z-5,t);for(const d of[0,5,9.9])add(g,box(.09,1.3,.09),iron(PALE),x+q*1.24,y+.9+d*.555,z-d)}}
+  // kiosks and benches
+  for(const[z,c]of[[74,'#5c4a3e'],[30,'#46525e'],[-14,'#5c4a3e'],[-46,'#46525e']]){add(g,slab(4.6,3.2,5.6,4),metal(c),36.6,59.7,z);add(g,box(5.6,.35,6.8),D,36.2,61.5,z);add(g,box(.2,1.3,4.4),lamp('#ffd9a8',1.15,'keep'),34.2,60.2,z);add(g,box(.9,.2,5),P,33.9,59.3,z);for(let i=0;i<5;i++)add(g,box(.24,1.3,.12),D,34.05,60.2,z-1.8+i*.9)}
+  for(let z=80;z>-52;z-=9.5){add(g,box(.8,.14,3.2),metal('#6b5a4c'),20.4,58.55,z+3);for(const d of[1.8,4.2])add(g,box(.6,.5,.16),D,20.4,58.25,z+d)}
+  // open side: parapet and mullions, the city behind them
+  add(g,box(.5,1.2,len),M,42,58.6,zc);for(let i=0;i<zs.length-1;i++)add(g,box(.3,9,.3),G2,42,62,zs[i]-BAY/2);
+  /* footbridge over road and tracks, behind the grid */
+  add(g,slab(72,.6,5,5),M,4,72,49);for(const q of[-1,1]){truss(g,V(-32,73.4,49+q*2.4),V(40,73.4,49+q*2.4),2.2,STEEL,.12);add(g,box(70,.22,.14),lamp(COLD,1.8),4,71.6,49+q*2.55)}
+  /* north end: the cathedral window. Tracery high up, wide open below for road, trains and the view of the reactor */
+  {const z=Z1,E=(t,k)=>[XC+SPAN*k*Math.cos(t*DEG),SPRING+RISE*(k*.75+.22)*Math.sin(t*DEG)];for(const k of[.62,.8])for(let i=0;i<16;i++){const a=14+i*9.5,b=a+9.5;bar(g,[...E(a,k),z],[...E(b,k),z],.5,.7,P);bar(g,[...E(a,k),z+.42],[...E(b,k),z+.42],.14,.12,lamp(COLD,1.7))}for(let i=0;i<9;i++){const t=14+i*19;bar(g,[...E(t,.62),z],[...vault(t,-1),z],.42,.6,P)}
+   for(let i=0;i<20;i++){const a=i*9,b=a+9;bar(g,[...vault(a,-2.4),z+.7],[...vault(b,-2.4),z+.7],.26,.16,lamp(COLD,2.2))}}
+  /* south end: closed gable with a slow fan, the road climbs in under it */
+  {const sh=new T.Shape(),y0=72.4,t0=Math.asin((y0-SPRING)/RISE)/DEG;sh.moveTo(...vault(t0));for(let i=1;i<=24;i++)sh.lineTo(...vault(t0+(180-2*t0)*i/24));sh.closePath();const h=new T.Path();h.absarc(XC,82.6,8.4,0,TAU);sh.holes.push(h);const s=new T.ShapeGeometry(sh,24),u=s.attributes.uv;for(let i=0;i<u.count;i++)u.setXY(i,u.getX(i)/7,u.getY(i)/7);add(g,s,two,0,0,Z0+.3);add(g,new T.TorusGeometry(8.6,.6,8,36),P,XC,82.6,Z0+.4);add(g,new T.TorusGeometry(7.7,.13,5,36),lamp(COLD,1.9),XC,82.6,Z0+1);add(g,box(SPAN*1.94,1.4,1.6),D,XC,72,Z0+.4);add(g,box(60,.24,.2),lamp(COLD,1.8),XC,71.5,Z0+1.3);for(const q of[-1,1])add(g,box(.4,17,.4),D,XC,82.6,Z0-.9,0,0,q*.78)}
+  // light: lamps on long rods and their cones
+  for(const z of zs)if(z<90&&z>-55&&z!=0&&z!=48)for(const x of[-7.5,7.5]){const y=77,top=SPRING+RISE*Math.sqrt(1-((x-XC)/SPAN)**2);add(g,cyl(.06,.06,top-y,4),D,x,(y+top)/2,z);add(g,cyl(.35,1,1,10),D,x,y+.3,z);add(g,cyl(.7,.7,.12,10),lamp('#e8f2ff',2.4),x,y-.26,z);if((z/BAY)%2)add(g,K.beamGeo(18.6,4.6),K.beamMat(COLD,.16),x,y-.3,z)}
+ });
+ // things that hang in the hall: only worth drawing from near by
+ big(g=>{
+  // departure boards: rows of light bars, no letters
+  const board=(x,y,z,w,ry)=>{const o=new T.Group();o.position.set(x,y,z);o.rotation.y=ry;g.add(o);add(o,box(w,3,.5),D);for(const q of[-1,1]){add(o,box(w+.3,.2,.7),M,0,q*1.5,0);add(o,box(.09,90-y-1.6,.09),D,q*w*.4,(90-y)/2+.6,0);for(let r=0;r<5;r++){let u=-w/2+.4;while(u<w/2-.8){const l=Math.min(w/2-.3-u,.35+R()*1.3);if(R()<.8)add(o,box(l,.24,.04),lamp(r==0?COLD:R()<.12?RED:'#dfeaf4',r==0?1.7:1.15,'keep'),q*(u+l/2),1.05-r*.52,q*.27);u+=l+.22}}}};
+  board(-9,75.6,24,7,0);board(-9,75.6,-36,7,0);board(22,75.6,30,6,.6);board(22,75.6,-20,6,.6);
+  // the great clock (blank dial, hands below)
+  add(g,box(.3,13,.3),D,XC,86.5,-24);add(g,cyl(2.7,2.7,1.5,28),M,XC,77.6,-24,H90);for(const q of[-1,1]){add(g,new T.CircleGeometry(2.35,28),lamp('#dfeaf4',.95,'keep'),XC,77.6,-24+q*.78,0,q>0?0:Math.PI);for(let i=0;i<12;i++){const a=i/12*TAU;add(g,box(.13,i%3?.3:.6,.05),D,XC+Math.sin(a)*2,77.6+Math.cos(a)*2,-24+q*.82,0,0,-a)}}
+  // start gantry: hangs from the rib over the line, no legs, the platform stays free
+  const x=15.2,y=69.4;for(const e of[-9,-3,3,9])add(g,box(.3,19,.3),M,e,y+12,0);for(const e of[-2.6,2.6])add(g,slab(2*x,.9,1.5,4),M,0,y+e,0);for(const q of[-1,1]){add(g,box(1,6,1.7),P,q*x,y,0);for(const e of[-.8,.8])add(g,box(.4,5,.2),lamp(RED,2,'keep'),q*(x-.9),y,e);add(g,box(28,.16,.12),lamp(COLD,1.3),0,y-2.2,q*.85)}add(g,box(27.4,4.3,.8),D,0,y,0);
+  const name=new T.MeshBasicMaterial({map:K.word('THE UNDERGROUND','#101319','#eef4fb','#ff2a1c','900 58px "DejaVu Sans",Arial,sans-serif')});for(const q of[-1,1])add(g,new T.PlaneGeometry(17,4.1),name,0,y,q*.46,0,q>0?0:Math.PI);
+  for(let i=0;i<5;i++)for(const q of[-1,1])for(const e of[-1,1])add(g,cyl(.42,.42,.2,10),lamp(i<3?RED:COLD,1.7,'keep'),e*(9.3+i*.95),y+(i%2?.8:-.8),q*.5,H90);
+ },{far:300});
+ // hall legs go down into the dark; the station block and the tunnel mouths
+ big(g=>{for(const[x,z]of[[38,90],[38,30],[38,-30],[4,90],[4,30],[4,-30],[-25,60],[-25,0],[-25,-54]]){add(g,slab(5,96,6,8),metal('#333a44'),x,1.5,z);for(const y of[-20,8,34])add(g,box(6.4,1.6,7.4),D,x,y,z);add(g,box(.3,60,.3),ringM,x+2.7,14,z+3.1)}
+  for(const z of[90,30,-30])for(const y of[8,34])truss(g,V(6,y,z),V(36,y,z),3,STEEL,.3);
+  // portal wall: the trains vanish here into the tube of under_train.js
+  const zf=-150,z=zf-1;add(g,slab(30,146,2,9),metal('#39414c'),-46.9,27,z);add(g,slab(16.4,101,2,9),metal('#39414c'),-23.7,4.5,z);add(g,slab(16.4,33.5,2,9),metal('#414955'),-23.7,83.4,z);add(g,slab(1.1,12,2,4),P,-24.3,61,z);
+  for(const x of[-28.2,-20]){for(let i=0;i<8;i++){const a=i/8*Math.PI,b=(i+1)/8*Math.PI,r=3.5;bar(g,[x+Math.cos(a)*r,63.3+Math.sin(a)*3,zf+.2],[x+Math.cos(b)*r,63.3+Math.sin(b)*3,zf+.2],.28,.3,lamp(COLD,2))}add(g,cyl(.55,.55,.3,10),lamp(RED,2.2,'keep'),x,69.6,zf+.2,H90)}
+  add(g,box(16.4,.9,.5),K.striped(),-23.7,67.7,zf+.2);for(const y of[74,82,90])add(g,box(16.4,.8,1.6),M,-23.7,y,zf+.6);for(const y of[74.7,90.7])add(g,box(15,.2,.2),ringM,-23.7,y,zf+1.4);
+  for(let z=zf-6;z>-230;z-=9)add(g,box(.3,.3,.8),lamp(COLD,1.8),-33.5,62,z);
+  // block of offices on the left between hall and tunnel
+  add(g,K.towerGeo(20,64,84),K.towerMat('#3a424e',1.1),-45.4,60,-108);add(g,slab(21,2,86,8),D,-45.4,93,-108);for(let z=-74;z>-150;z-=15)add(g,slab(2.4,66,2.4,5),M,-34.6,59.6,z);for(const y of[68.5,80])add(g,box(1.6,.8,84),M,-34.4,y,-108);add(g,box(.24,.3,84),lamp(COLD,1.7),-33.6,68.2,-108);
+  // ribs without a skin over the climb: they reach across from the right only, the railway passes on the left
+  for(const[z,n]of[[112,12],[128,10],[144,8]]){for(let i=0;i<n;i++){const a=i*8.2,b=a+8.2,m=a+4.1;bar(g,[...vault(a,.3),z],[...vault(b,.3),z],.5,.9,M);bar(g,[...vault(a,-1.9),z],[...vault(b,-1.9),z],.42,.9,P);bar(g,[...vault(a,.3),z],[...vault(m,-1.9),z],.24,.3,M);bar(g,[...vault(m,-1.9),z],[...vault(b,.3),z],.24,.3,M);if(i%2)add(g,box(.8,.2,.5),lamp(COLD,2),...vault(a,-2.2),z)}add(g,slab(3,112,3,6),M,XC+SPAN-.8,10,z)}
+ });
+
+ // one real lamp under the vault: it gives wall, ribs and the train their shape
+ const hallL=new T.PointLight('#cfe2ff',165,140,1.4);hallL.position.set(-3,87,14);scene.add(hallL);
+ /* ================= THE GREAT SHAFT ================= */
+ const S0=tr.nearMain(CX-RING,CZ,Y).s,sAt=a=>S0+a*DEG*RING,ry=a=>tr.at(sAt(a)).p.y,W2=34,WR=86;   // the round wall starts where the tunnel no longer is in its way
+ big(g=>{
+  // flat wall above and below the railway tube
+  const wx=-15.72;add(g,slab(.5,101,48,9),metal('#3f4854'),wx,4.5,-174);add(g,slab(.5,33.5,48,9),metal('#3f4854'),wx,83.4,-174);add(g,box(.6,.7,48),M,-15.5,67.4,-174);add(g,box(.2,.3,46),ringM,-15.1,67.9,-174);for(let i=0;i<4;i++)add(g,slab(1.6,33,2,6),M,-15.4,83.4,-155-i*12.5);
+  // round wall, buttresses, houses that cling to it
+  for(const[y0,y1,c]of[[-46,-16,'#2c333d'],[-16,30,'#38414c'],[30,66,'#434c58'],[66,100,'#38414c']])add(g,arc(WR,WR+1.6,y0,y1,W2,150,{st:4,uv:10}),metal(c));
+  for(let a=W2;a<=150;a+=14.5){const o=spoke(g,a);add(o,slab(3.4,150,3,8),M,WR-1,29,0);if(((a-W2)/14.5)%2)add(o,box(.3,140,.4),ringM,WR-2.85,28,0)}
+  for(const[a,y,w,h]of[[41,74,9,14],[41,20,10,20],[55,10,9,26],[56,78,10,18],[70,46,11,12],[84,73,10,18],[85,-4,11,14],[99,46,10,14],[113,76,11,18],[113,14,10,16],[128,48,10,14],[142,74,10,20],[142,16,10,18],[70,-14,10,18],[128,-20,10,10]]){const o=spoke(g,a+1);add(o,K.towerGeo(5,h,w),K.towerMat('#46505c',1.1),WR-1.8,y,0);for(const e of[-1,1])add(o,box(6,.8,w+1),D,WR-1.8,y+e*h/2,0)}
+  for(const a of[48,51,92,121,135]){const p=pol(a,WR-2.4,0);pipe(g,[[p.x,-46,p.z],[p.x,26,p.z],[p.x,100,p.z]],a==48||a==121?2.3:1.2,a%2?'#59636f':'#6b4436')}
+  // galleries: complete rings where nothing crosses, a half ring where the station is in the way
+  for(const[y,a0,a1,r0]of[[62,W2,254,78],[36,0,360,77.5],[4,0,360,77],[-14,0,360,74],[-32,0,360,70]]){add(g,arc(r0,r0+4.4,y-1.1,y,a0,a1,{uv:5}),metal('#56606d'));add(g,arc(r0-.22,r0,y-.75,y-.35,a0,a1),ringM);for(const h of[.55,1.1])add(g,arc(r0+.2,r0+.3,y+h,y+h+.09,a0,a1,{st:7}),iron(PALE));for(let a=a0;a<a1;a+=7.5)add(g,box(.12,1.1,.12),iron(PALE),...pol(a,r0+.25,y+.55).toArray())}
+  for(let a=W2+7;a<150;a+=14.5)for(const y of[62,36,4])add(spoke(g,a),wing(WR,y-1.1,y-5,.3,78.6,y-1.1,y-1.7,.3),M);   // brackets
+  /* columns with arms that carry the road. The hall road and the way out cut some of them short */
+  const COL=[[15,-46,47.5],[45,-46,128],[75,-46,128],[105,-46,128],[135,-46,128],[165,-46,128],[195,-46,128],[225,27,128],[255,-46,128],[285,-46,52],[315,-46,52],[345,-46,47.5]];
+  for(const[a,y0,y1]of COL){const o=spoke(g,a),h=y1-y0,r=81;add(o,slab(4,h,5.4,7),metal('#525c69'),r,(y0+y1)/2,0);for(let y=Math.ceil(y0/16)*16;y<y1;y+=16)add(o,box(5,1.1,6.4),D,r,y,0);for(const q of[-1,1])add(o,box(.24,h-3,.24),ringM,r-2.1,(y0+y1)/2,q*1.7);
+   for(const A of[a,a+360]){if(A<4||A>536)continue;const y=ry(A);add(o,wing(79.2,y-2.6,y-11,1.5,43,y-3.3,y-4.4,.8),metal('#5c6673'));add(o,box(26,.25,.3),ringM,60,y-7.9,0,0,0,-.18);add(o,box(3,1.6,4),D,70.5,y-3.6,0)}}
+  // the column over the way out stands on a gate of its own
+  {const o=spoke(g,225);add(o,slab(7,4,42,6),M,81,27,0);for(const q of[-1,1])add(o,slab(5,72,4,6),M,81,-10,q*20);add(o,box(.3,.5,30),lamp(COLD,1.9),77.3,26,0)}
+  // crown: a wheel under the roof. The road hangs from it
+  add(g,arc(77,85,84,88.5,0,360,{uv:7}),metal('#505a67'));add(g,arc(76.7,77,85,85.6,0,360),ringM);add(g,arc(31,35,84.5,87.5,0,360,{st:9}),metal('#505a67'));add(g,arc(30.8,31,85.5,86,0,360,{st:9}),ringM);add(g,arc(13,17,83,89,0,360,{st:15}),D);
+  for(let i=0;i<8;i++){const o=spoke(g,i*45+22.5);truss(o,V(16,86,0),V(78,86,0),3,STEEL,.34);for(let r=24;r<76;r+=13)add(o,box(4,.2,.3),ringM,r,84.2,0)}
+  for(let a=40;a<=262;a+=9){const y=ry(a),p=pol(a,72.1,(y+84)/2);add(g,cyl(.15,.15,84-y+1.5,4),iron(PALE),p.x,p.y,p.z);const q=pol(a,40.6,(y+85)/2),f=core.nearMain(q.x,q.z);if(f.d>9.6)add(g,cyl(.15,.15,85-y+1.5,4),iron(PALE),q.x,q.y,q.z)}
+  // the inner hangers end in this ring beam
+  add(g,arc(39.6,41.6,84.6,86,0,360,{st:9}),D);
+  for(let s=52;s<112;s+=12)for(const q of[-1,1]){const p=core.at(s,q*(core.WL(s)+.75)).p;if(tr.nearMain(p.x,p.z,p.y).d<16)continue;const r=Math.hypot(p.x-CX,p.z-CZ),a=Math.atan2(CZ-p.z,CX-p.x)/DEG;add(g,cyl(.13,.13,85-p.y+1,4),iron('#6c7684'),p.x,(p.y+84)/2,p.z);add(spoke(g,a),box(Math.abs(r-33)+4,.6,.6),D,(r+33)/2,85.2,0)}
+  /* hanging bridges to the reactor */
+  for(const[a,y,r1]of[[82,68,WR],[205,66,78],[262,22,77],[118,9,WR]]){const o=spoke(g,a),l=r1-12,m=12+l/2;add(o,slab(l,.35,3,4),metal('#6a7480'),m,y,0);truss(o,V(12,y-1.6,0),V(r1,y-1.6,0),2.2,STEEL,.14);for(const q of[-1,1]){add(o,box(l,.09,.09),iron(PALE),m,y+1.2,q*1.4);for(let r=14;r<r1;r+=4)add(o,box(.09,1.2,.09),iron(PALE),r,y+.6,q*1.4)}if(y>60)for(const r of[33,78])for(const q of[-1,1])add(o,cyl(.08,.08,86-y,4),iron(PALE),r,(86+y)/2,q*1.4)}
+  // coolant: two thick collars with feeds from the pit and from the crown
+  for(const[y,r,t]of[[19,17,1.5],[73,16.5,1.2]]){const e=TAU*.8;add(g,new T.TorusGeometry(r,t,9,34,e).rotateX(H90),iron('#6b7683'),CX,y,CZ);for(let i=0;i<8;i++)add(g,new T.TorusGeometry(t*1.2,.3,5,10),iron(DARK),CX+Math.cos(i*.6+.3)*r,y,CZ+Math.sin(i*.6+.3)*r,0,-(i*.6+.3));for(const u of[0,e]){const x=CX+r*Math.cos(u),z=CZ+r*Math.sin(u);pipe(g,y<40?[[x,-46,z],[x,y,z]]:[[x,y,z],[x,84,z]],t,'#6b7683')}}
+  // two mains as thick as a house, seen from the hall's open side
+  pipe(g,[[84,-46,-52],[84,24,-52],[104,40,-52],[150,40,-52]],3.4,'#4f5966');pipe(g,[[150,40,-52],[150,-46,-52]],3.4,'#4f5966');
+ });
+ // the belly of the road: a box girder, or you would look through the level above
+ {const u=mats.plateM,c=['#454e5a','#3e4753'];strip(tr,66,690,1,(s,i)=>{const x=tr.WL(s);return[[x+1.2,-.95],[x*.5,-3.2,c[i>>2&1]],[-x*.5,-3.2,c[1]],[-x-1.2,-.95,c[i>>2&1]]]},u,{cast:true,step:4});
+  for(const q of[-5.2,5.2])strip(tr,150,672,1,()=>[[q+.2,-3.27],[q-.2,-3.27,'#ffffff']],lamp(COLD,1.3),{step:4,small:1});
+  const b=Q.loose(()=>strip(core,14,core.len-14,1,(s,i)=>{const x=core.WL(s);return[[x+.9,-1],[x*.4,-2.6,c[i>>2&1]],[-x*.4,-2.6,c[1]],[-x-.9,-1,c[i>>2&1]]]},u,{step:4}));U.coreG?.add(b)}
+ // boards in the bend: on top of the outer barrier, one every 17 m where there is a barrier
+ {const m=new T.MeshStandardMaterial({map:K.chevTex('#12161c','#f4f8fc'),emissiveMap:K.chevTex('#000000','#ffffff'),emissive:'#dfeaf4',emissiveIntensity:.8,roughness:.6});for(let s=172;s<674;s+=17){const q=-1;if([-3,0,3].some(d=>tr.dropAt(s+d,q))||tr.open(s,q,3))continue;const g=X.at(s,q*(tr.WL(s)+.75),{yaw:.5,small:1});for(const x of[-1.5,1.5])add(g,box(.18,2.6,.18),D,x,1.9,-.14);add(g,K.board(4.2,1.7,false),m,0,2.7,0);add(g,box(4.5,2,.14),D,0,2.7,-.09)}}
+ // soft pools on the road under the lamps
+ {const L=[];for(const z of zs)if(z<90&&z>-55&&(z/BAY)%2)for(const l of[-7.5,7.5])L.push([tr.wrap(-z),l,6.5,'#cfe2ff']);for(let s=152;s<690;s+=22)L.push([s,0,9,'#a8c8f0']);K.pools(scene,tr,L,.1).userData.keepLane=true}
+
+ /* ================= blast doors of the Core Ring ================= */
+ // seven leaves per mouth run on the curve of the inner wall and stack up like a telescope beside the opening
+ const N=7,doors=[],gaps=tr.gaps.filter(q=>q.branch==core),aOf=s=>(s-S0)/(DEG*RING);
+ {const span=(gaps[0].to-gaps[0].from+4)/N/(DEG*RING),dy=(ry(20)-ry(60))/40,g=new T.Group(),r=RING-15.5,h=5.2,A=(r0,r1,y0,y1,a=0,b=span)=>arc(r0,r1,y0,y1,a,b,{st:1.6,dy,o:[0,0],uv:4});
+  add(g,A(r-.5,r,-1.4,h),metal('#5d6773'));add(g,A(r,r+.2,h-.8,h),D);add(g,A(r,r+.2,2.2,2.7),D);add(g,A(r,r+.16,.1,1),K.striped());add(g,A(r,r+.22,h-1.35,h-1.1,.3,span-.3),lamp(RED,2,'keep'));for(const f of[0,.5])add(g,A(r,r+.34,-.4,h,span*f,span*f+.45),metal('#77828f'));add(g,A(r,r+.12,3,3.5,span*.2,span*.42),lamp(RED,1.5,'keep'));
+  const n=N*gaps.length,b=bake(g),B=new T.Group();for(const m of b.children){const q=new T.InstancedMesh(m.geometry,m.material,n);q.frustumCulled=false;q.castShadow=q.receiveShadow=!m.material.isMeshBasicMaterial;q.userData.keepLane=true;B.add(q)}scene.add(B);
+  const m4=new T.Matrix4(),q4=new T.Quaternion(),up=V(0,1,0),p=V(),s3=V();let was=-1;
+  // k 0 = shut, 1 = open. The first mouth opens backwards, the second forwards: there the inside is empty
+  doors.set=k=>{if(Math.abs(k-was)<1e-4)return;was=k;let i=0;gaps.forEach((G,j)=>{const a0=aOf(G.from-2);for(let n=0;n<N;n++,i++){const m=j?N-1-n:n,home=a0+n*span,rest=j?a0+N*span+.4:a0-span-.4,to=home+(rest-home)*k,f=.996-(m+1)*.011*ss(0,.12,k);p.set(CX,ry(to),CZ);q4.setFromAxisAngle(up,-to*DEG);m4.compose(p,q4,s3.set(f,1,f));for(const c of B.children)c.setMatrixAt(i,m4)}});for(const c of B.children)c.instanceMatrix.needsUpdate=true};doors.set(0);doors.g=B}
+
+ /* ================= things that move ================= */
+ const mover=(make,far=300)=>{const g=new T.Group();make(g);g.traverse(o=>{if(o.isMesh)o.castShadow=false});const b=bake(g);scene.add(b);movers.push({b,far,own:1});return b};
+ // fan in the south gable
+ const fan=mover(g=>{for(let i=0;i<7;i++){const o=new T.Group();o.rotation.z=i/7*TAU;g.add(o);add(o,box(2.3,6.4,.16),two,0,4.2,0,0,.5)}add(g,cyl(1.5,1.5,1.2,14),M,0,0,0,H90)});fan.position.set(XC,82.6,Z0-.3);
+ // hands of the clock
+ const hands=[1,-1].map(q=>{const h=mover(g=>{add(g,box(.16,1.9,.05),D,0,.8,0);add(g,box(.24,1.2,.05),D,.42,-.35,-.02,0,0,2.2)},220);h.position.set(XC,77.6,-24+q*.86);if(q<0)h.rotation.y=Math.PI;return h});
+ // control rods: two sets that breathe against each other between crown and reactor
+ const rods=[0,1].map(k=>mover(g=>{for(let i=k;i<12;i+=2){const a=i/12*TAU,x=Math.sin(a)*11.4,z=Math.cos(a)*11.4;add(g,cyl(.75,.75,34,8),P,x,17,z);add(g,cyl(1.15,1.15,3,8),D,x,1.5,z);add(g,cyl(1.2,1.2,.7,8),ringM,x,4,z);add(g,cyl(.8,.8,.5,8),lamp(RED,2,'warn'),x,-.2,z)}},480));rods.forEach(r=>r.position.set(CX,78,CZ));
+ // lifts on two columns
+ const lifts=[75,255].map(a=>{const h=mover(g=>{add(g,slab(2.8,4,4.4,3),metal('#77828f'));for(const y of[-2.1,2.1])add(g,box(3.4,.4,5),D,0,y,0);add(g,box(.2,2.2,3.6),lamp('#ffd9a8',1.3),-1.45,.2,0);for(const z of[-.9,.9])add(g,box(.3,2.4,.2),D,-1.5,.2,z)},360);h.position.copy(pol(a,75.6,0));h.rotation.y=Math.PI-a*DEG;return h});
+ // a crane arm that sweeps slowly round under the crown with a work lamp and its cone. Built along +z from the shaft's middle
+ const crane=mover(g=>{truss(g,V(0,0,35),V(0,0,75),2.4,'#6b5a30',.24);for(const z of[35.5,74.5])add(g,box(3.6,2.4,2.2),D,0,1.1,z);add(g,box(3,2.6,3.4),metal('#7a6428'),0,-1.4,57);for(const x of[-.7,.7])add(g,cyl(.06,.06,8,4),iron(DARK),x,-6.6,57);add(g,box(3,.8,2.4),M,0,-10.8,57);add(g,box(2.2,.2,1.6),lamp(AMBER,2),0,-11.25,57);add(g,K.beamGeo(22,6),K.beamMat(AMBER,.14),0,-11.4,57)},420);crane.position.set(CX,81.8,CZ);
+ // alarm beams, last lap only
+ const alarm=[[-4,87,72],[-4,87,-12],[XC,86,-54]].map(([x,y,z],i)=>[V(x,y,z),i*2]).concat([60,150,240].map(a=>[pol(a,74,59),a])).map(([p,o])=>{const g=new T.Group(),c=K.beamGeo(30,5).rotateX(H90);for(const q of[0,Math.PI])add(g,c,K.beamMat(RED,.5,'keep'),0,0,0,0,q);add(g,cyl(.6,.6,1,8),lamp(RED,2,'warn'));const b=bake(g);b.position.copy(p);b.userData.o=o;b.visible=false;scene.add(b);return b});
+ // sparks that rain from the crown and the hall roof on the last lap
+ const uS={value:0},spark=(()=>{const n=260,P=[],H=[];for(let i=0;i<n;i++){const c=i%13,a=c*27.7,p=c<10?pol(a,42+(c*37)%30,84):V([-9,10,24][c-10],88,[36,-30,-6][c-10]);P.push(p.x+rr(-1,1),p.y,p.z+rr(-1,1));H.push(R(),c/13,rr(-1,1),rr(-1,1))}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('h',new T.Float32BufferAttribute(H,4));const m=new T.Points(g,new T.ShaderMaterial({uniforms:{t:mood.time,k:uS,px:K.PX},transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexShader:'uniform float t,k,px;attribute vec4 h;varying float a;void main(){float b=fract(t*.21+h.y*7.),l=b*4.2-h.x*1.5;vec3 p=position+vec3(h.z*l*4.5,-l*l*4.6,h.w*l*4.5);a=k*step(0.,l)*smoothstep(2.7,.6,l);vec4 q=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*q;gl_PointSize=a>.02?px*clamp(80./-q.z,1.,3.):0.;}',fragmentShader:'varying float a;void main(){if(a<.02)discard;gl_FragColor=vec4(vec3(2.4,.6,.16)*a*a,1.);}'}));m.frustumCulled=false;m.renderOrder=4;scene.add(m);return m})();
+ // steam: always a little from the walls, heavy and falling from the crown on the last lap
+ const wp=(a,r,y,s)=>{const p=pol(a,r,y);return[p.x,p.y,p.z,s]};
+ K.steam(scene,[wp(48,82,28,1.6),wp(121,82,52,1.6),wp(268,76,8,1.8),[-32.6,62,30,.8],[-32.6,62,-42,.8],[84,30,-52,1.8]],{n:6,a:.15});
+ const fall=K.steam(scene,[0,55,110,165,220,275].map((a,i)=>wp(a,i%2?76:32,84,2.4)),{rise:-9,n:8,a:.2});fall.set(0);
+
+ const RC=new T.Color('#ff3a20');let st=1,open=0;
+ return{spots,update(dt,t,p,race,M){const red=M?.red||0,wake=M?.wake||0;
+   // doors: shut in stages 1 and 3. They run open in three seconds, and close with the race's own clock
+   const want=race?1-gateUp(core,race):st==2?1:0;open=want<open?want:Math.min(want,open+dt/3);doors.set(K.ease(open));
+   uK.value=st>1?Math.min(1.1,uK.value+dt/5):0;
+   if(p){for(const m of movers)m.b.visible=m.own?p.distanceTo(m.b.position)<m.far:Math.hypot(p.x,p.z-20)<m.far;for(const m of ribs.children)m.castShadow=Math.abs(p.x)<90&&p.y>44&&p.z>-130&&p.z<190;doors.g.visible=Math.hypot(p.x-CX,p.z-CZ)<330}
+   fan.rotation.z=t*(.35+.5*wake+.6*red);hands.forEach(h=>h.rotation.z=-t*.05);
+   rods.forEach((r,i)=>r.position.y=79+(i?-1:1)*(1.6+5*red)*Math.sin(t*(.25+.55*red))+2*red);
+   lifts.forEach((l,i)=>l.position.y=(i?-26:-20)+(.5+.5*Math.sin(t*.11+i*2.6))*98);
+   crane.rotation.y=t*(.035+.03*wake);
+   for(const a of alarm){a.visible=red>.05&&(!p||p.distanceTo(a.position)<260);a.rotation.y=a.userData.o+t*1.1}
+   hallL.color.set('#cfe2ff').lerp(RC,red*.9);hallL.intensity=165*(1+.25*wake)*(1-red*(.25-.25*Math.sin(t*2.6)));
+   uS.value=red;spark.visible=red>.02;fall.set(red)},
+  stage(n){st=n;if(n==1){uK.value=0;open=0;doors.set(0)}}}}

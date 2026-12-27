@@ -1,0 +1,33 @@
+// Tutorial steps. say(k,M,K,r) is asked every frame, so the line always fits what the player is doing right now. It returns {t: line, k: keys to show, p: 0..1 progress, at: a place to point at, hot: do it now, bad: that did not work}.
+// K has the names of the controls for the device in use. M is what happened since the step began (see on()).
+const ahead=(k,r,L)=>{let b=null,d=1e9;for(const o of L){const q=r.track.wrap(o.s-k.loc.ms);if(q>5&&q<d){d=q;b=o}}return b&&d<220?{...b.p,d}:null};
+const drift=(want,name,first)=>(k,M,K)=>{const c=[0,.55,1.25][want];
+ if(k.drift)return k.level>=want?{t:`${name} sparks! Let go!`,k:[K.drift],p:1,hot:1}:{t:`Keep holding until the sparks turn ${name.toLowerCase()}`,k:[K.drift],p:Math.min(.97,k.charge/c)};
+ if(M.t-M.lost<2.6&&M.lost)return{t:M.weak?'That was blue. Hold longer for orange':'Too early! Hold until you see blue sparks',k:[K.drift],bad:1};
+ return{t:first,k:[K.drift]}};
+export const STEPS=[
+ {say:(k,M,K,r)=>r.clock<-1.02?{t:K.touch?'Get ready...':'Wait for the 1...',k:[K.gas]}:{t:K.touch?'Here we go!':'Hold gas now!',k:[K.gas],hot:1},done:(k,M)=>M.go,nice:(k,M)=>M.perfect?'PERFECT START!':'AND GO!'},
+ {say:(k,M,K)=>M.left<.35?{t:'Steer left',k:[K.left],p:M.left/.7}:{t:'Now steer right',k:[K.right],p:.5+M.right/.7},done:(k,M)=>M.left>=.35&&M.right>=.35},
+ {say:drift(1,'Blue','Hold drift while you turn'),done:(k,M)=>M.turbo>=1,nice:()=>'TURBO!'},
+ {say:drift(2,'Orange','Now hold a longer drift'),done:(k,M)=>M.turbo>=2,nice:()=>'BIG TURBO!'},
+ {say:(k,M,K,r)=>k.roll>0?{t:'Got one...',p:1-k.roll/1.5}:{t:'Drive into a crystal',at:ahead(k,r,r.crystals.filter(c=>c.t<=0&&!c.road))},done:k=>!!k.item,nice:()=>'GOT ONE!'},
+ {say:(k,M,K)=>({t:'Use your item',k:[K.item]}),done:(k,M)=>M.use},
+ {enter:k=>{k.item='rocket';k.count=1;k.roll=0},say:(k,M,K)=>{if(!k.item&&M.t-M.used>1){k.item='rocket';k.count=1}return M.used&&M.t-M.used<2.6?{t:'That went forward. Hold back first',k:[K.back,K.item],bad:1}:{t:k.in.look?'Now fire!':'Hold back and fire behind you',k:[K.back,K.item],hot:k.in.look}},done:(k,M)=>M.back},
+ {say:(k,M,K,r)=>({t:`Collect toast: ${Math.min(3,M.toast)} of 3`,p:M.toast/3,at:ahead(k,r,r.toast.filter(c=>c.t<=0&&!c.road))}),done:(k,M)=>M.toast>=3},
+ {say:(k,M,K,r)=>!k.grounded&&k.jumped?{t:'Now! Press drift in the air',k:[K.drift],hot:1}:M.missed&&M.t-M.missed<2.6?{t:'Missed it! Press drift in the air',k:[K.drift],bad:1}:{t:'Drive off a striped ramp',at:ahead(k,r,r.ramps.filter(q=>!q.road&&(q.from||1)<=r.stage).map(q=>({s:q.s,p:r.track.at(q.s,q.lat||0,1).p})))},done:(k,M)=>M.trick,nice:()=>'NICE TRICK!'},
+ {say:()=>({t:"That's it, you're ready to race!"}),done:(k,M)=>M.t>3.2,last:true}];
+const KEYS={gas:'↑',left:'←',right:'→',drift:'SPACE',item:'E',back:'↓'},PAD={gas:'A',left:'STICK ←',right:'STICK →',drift:'RB',item:'X',back:'STICK ↓'},TOUCH={touch:1,gas:'GO',left:'←',right:'→',drift:'DRIFT',item:'ITEM',back:'BRAKE'};
+export class Tutorial{constructor(race){this.r=race;this.n=-1;this.ok=0;this.idle=0;this.next()}
+ next(){this.n++;this.M={t:0,left:0,right:0,turbo:0,toast:0,lost:0,used:0,missed:0};this.fresh=true}
+ // race events of the player
+ on(n,k,x){const M=this.M;if(this.ok>0)return;if(n=='go')M.go=true;if(n=='perfect')M.perfect=true;if(n=='turbo'){M.turbo=Math.max(M.turbo,x);M.weak=true;M.lost=M.t;M.did=M.t}if(n=='driftStart')M.drifting=true;
+  if(n=='use'){M.use=true;M.used=M.t||.01;if(k.in.look&&x=='rocket')M.back=true}if(n=='trick')M.trick=true;if(n=='toast')M.toast++;if(n=='land'&&k.jumped!==undefined&&M.air&&!k.trick)M.missed=M.t}
+ // the line to show now; calls finish() once at the end. dev: 'key' | 'pad' | 'touch'
+ update(dt,dev,finish){const r=this.r,k=r.me,s=STEPS[this.n],K=dev=='touch'?TOUCH:dev=='pad'?PAD:KEYS;let M=this.M;
+  if(this.ok>0){this.ok-=dt;if(this.ok>0)return this.card={...this.card,done:true};this.next();return this.update(0,dev,finish)}
+  if(this.fresh){this.fresh=false;s.enter?.(k)}M.t+=dt;if(k.steer<-.25)M.left+=dt;if(k.steer>.25)M.right+=dt;
+  if(M.drifting&&!k.drift){M.drifting=false;if(M.did!==M.t&&!(M.t-(M.did||-9)<.1)){M.weak=false;M.lost=M.t}}M.air=!k.grounded&&k.jumped;
+  this.idle=r.started&&Math.abs(k.v)<4&&k.fall<=0&&k.spinT<=0&&!s.last?this.idle+dt:0;
+  let q=this.idle>1.6?{t:'Hold gas to drive',k:[K.gas],hot:1}:s.say(k,M,K,r);const c={t:q.t,keys:q.k||[],p:Math.max(0,Math.min(1,q.p||0)),at:q.at||null,hot:!!q.hot,bad:!!q.bad,n:this.n,total:STEPS.length,done:false};
+  if(s.done(k,M)){if(s.last){if(!this.end){this.end=true;finish()}return this.card=c}this.ok=this.n?1:.8;return this.card={...c,t:s.nice?.(k,M)||'NICE!',keys:[],p:1,at:null,hot:false,bad:false,done:true}}
+  return this.card=c}}

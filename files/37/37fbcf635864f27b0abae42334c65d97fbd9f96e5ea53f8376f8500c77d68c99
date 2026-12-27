@@ -1,0 +1,36 @@
+// Moving and standing obstacles. Motion is a pure function of race time, so AI drivers can look ahead.
+import {T,std,add,ico} from './util.js';
+const TAU=Math.PI*2,clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),fr=x=>x-Math.floor(x);
+// Fairness: nothing ever turns up under a racer. ARR = seconds a rolling obstacle is visible before it moves, WARN = seconds a marker shows before
+// something comes down, NEWCOMER = seconds an obstacle that joins on a later lap stands there, blinking and harmless
+const ARR=2.7,LAND=1.5,WARN=1.9,NEWCOMER=4;
+export class Hazards{
+ constructor(track,defs=[]){this.track=track;this.list=defs.map((d,i)=>({r:1.1,hit:'spin',from:1,until:99,phase:0,road:0,i,...d,p:new T.Vector3(),h:0,k:0,on:false,warn:0,grow:0,fresh:0,air:0,vel:0,cur:{s:d.s,lat:d.lat||0}}));this.stage=1;this.reset()}
+ reset(){this.stage=1;for(const h of this.list){h.grow=h.from<=1&&h.until>=1?1:0;h.fresh=0}}
+ // where hazard h is at time t: {s,lat,k,on}
+ at(h,t,o={}){o.s=h.s;o.lat=h.lat||0;o.k=1;o.on=true;o.warn=0;o.vel=0;o.air=0;
+  if(h.kind=='slide'){const a=fr(t/(h.period||4)+h.phase)*TAU;o.lat=h.lat+(h.to-h.lat)*(.5-.5*Math.cos(a));o.vel=Math.sin(a)*(h.to-h.lat)}
+  // a rolling obstacle comes down from above, lies there in plain sight, and only then starts to roll. It cannot hit anyone until it has settled
+  if(h.kind=='roll'){const v=h.speed||9,go=h.len/v,c=ARR+go+Math.max(.8,(h.gap??2)-1),q=fr(t/c+h.phase)*c-ARR;if(q<0){const e=q+ARR;o.warn=clamp(e/ARR);o.on=e>LAND+.45;o.k=clamp(e*(h.fall===false?.9:4));if(h.fall!==false)o.air=e<LAND?17*(1-(e/LAND)**2):e<LAND+.34?.7*Math.sin((e-LAND)/.34*Math.PI):0}
+   else{const u=Math.min(q,go)*v,out=go-q;o.s=h.s+(h.dir??-1)*u;if(h.sway)o.lat+=Math.sin(u*.14)*h.sway;o.vel=v;o.k=clamp(out*1.4);o.on=o.k>.8}}
+  if(h.kind=='drop'||h.kind=='zone'&&h.period){const P=h.period||4,D=h.duty??.35,q=fr(t/P+h.phase),up=1-D,ramp=(h.kind=='drop'?.12:.25)/P,W=Math.min(WARN/P,up*.8);if(q<up){o.k=q<ramp*4?1-q/(ramp*4):0;o.on=false;o.warn=clamp((q-(up-W))/W)}else{o.k=clamp((q-up)/ramp);o.on=o.k>.6;o.warn=1}}
+  return o}
+ update(dt,t){for(const h of this.list){const want=h.from<=this.stage&&h.until>=this.stage?1:0;h.grow=clamp(h.grow+(want?1:-1)*dt/1.1);if(want){if(h.grow<=.02)h.fresh=NEWCOMER;else if(h.fresh>0)h.fresh-=dt}if(h.grow<=0&&!want){h.on=false;continue}
+   const c=this.at(h,t,h.cur),R=this.track.road(h.road),a=R.at(c.s,c.lat,0);h.p.copy(a.p);h.h=Math.atan2(-a.t.x,-a.t.z);h.k=c.k;h.warn=c.warn;h.vel=c.vel;h.air=c.air;h.on=c.on&&h.fresh<=0&&!!want;h.S=c.s;h.L=c.lat;h.R=R}}
+ // does a kart at road position (road, s, lat) touch h?
+ touch(h,road,s,lat,y,rad=1){if(!h.on||h.road!=road||Math.abs(y-h.p.y)>(h.wind?7:h.kind=='zone'?1:2.2))return false;let d=s-h.S;const L=h.R.len;if(h.R.closed){if(d>L/2)d-=L;if(d<-L/2)d+=L}
+  if(h.kind=='zone')return d>=0&&d<=h.len&&Math.abs(lat-h.L)<h.hw;return d*d+(lat-h.L)**2<(h.r+rad*.8)**2}
+}
+// Ground markers, the same on every map: red = spins you out, orange = a knock, green = throws you up, blue = slippery,
+// yellow = slows you down, blue arrows = wind. Obstacles that bring a marker of their own keep it.
+export const MARK={spin:'#ff3a2a',bump:'#ff9a1e',launch:'#4dff7a',slip:'#38d0ff',slow:'#ffe03a',push:'#7ae0ff'};
+const OWN=/^(belt|hole|panel|gate|fast|slick|flip|thin|coins)/,mats=new Map(),mm=(c,o)=>{const k=c+(o||'');if(!mats.has(k))mats.set(k,new T.MeshBasicMaterial({color:new T.Color(c).multiplyScalar(o||1.5),side:T.DoubleSide}));const m=mats.get(k).clone();m.userData.plain=true;return m},_b=new T.Box3(),_s=new T.Vector3();
+const marked=(o,r)=>{let f=false;o.updateMatrixWorld(true);o.traverse(m=>{if(f||!m.isMesh||m.material.transparent&&m.material.opacity<.1)return;_b.setFromObject(m,true).getSize(_s);if(_s.y<.2&&Math.min(_s.x,_s.z)>r*1.5&&_b.min.y<.5)f=true});return f};
+const ringGeo=r=>{const P=[],n=36;for(let i=0;i<n;i++){if(i%6==5)continue;const a=i/n*TAU,b=(i+1)/n*TAU,q=(t,k)=>[Math.sin(t)*k,0,Math.cos(t)*k];for(const v of[q(a,r),q(b,r),q(a,r+.24),q(b,r),q(b,r+.24),q(a,r+.24)])P.push(...v)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));return g};
+// dashes round a puddle, following the road; arrows across a gust
+const edgeGeo=h=>{const P=[],R=h.R,L=h.len/2,W=h.hw,at=(s,l)=>R.at(h.S+L+s,h.L+l,.075).p,n=Math.round((L+W)*2.4),pt=(i,o)=>{const a=i/n*TAU,c=Math.cos(a),s=Math.sin(a),e=.62;return at(Math.sign(s)*Math.abs(s)**e*(L+o),Math.sign(c)*Math.abs(c)**e*(W+o))};for(let i=0;i<n;i++){if(i%3==2)continue;const a=pt(i,.12),b=pt(i+1,.12),c=pt(i,.36),d=pt(i+1,.36);for(const v of[a,b,c,b,d,c])P.push(v.x,v.y,v.z)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));return g};
+const arrowGeo=h=>{const P=[],R=h.R,q=Math.sign(h.push),at=(s,l)=>R.at(h.S+s,h.L+l,.06).p;for(let s=4;s<h.len-2;s+=8)for(const l of[-4.6,0,4.6])for(const o of[0,1.3])for(const k of[-1,1]){const a=at(s+k*1.5,l+q*(o-1)),b=at(s,l+q*o),c=at(s,l+q*(o+.65)),d=at(s+k*1.5,l+q*(o-.35));for(const v of[a,b,d,b,c,d])P.push(v.x,v.y,v.z)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));return g};
+// Draws hazards with the models a track supplies; a plain red ball stands in for a missing one
+export class HazardView{constructor(scene,hz,make){this.hz=hz;this.g=new T.Group();scene.add(this.g);this.v=hz.list.map(h=>{let m=null;try{m=make?.(h)}catch(e){console.error('hazard model',h.id,e)}if(!m){const o=new T.Group();add(o,ico(h.r,1),std('#ff2a3a'),0,h.r,0);m={obj:o}}const c=MARK[h.hit];if(h.kind!='zone'){if(c&&!marked(m.obj,h.r)){m.ring=new T.Mesh(ringGeo(h.r*1.12),mm(c));this.g.add(m.ring)}}else m.zone=h.hit=='push'?/^gust\d?$/.test(h.id)&&2:h.hit!='launch'&&!OWN.test(h.id)&&1;this.g.add(m.obj);return m})}
+ update(dt,t,live){this.hz.list.forEach((h,i)=>{const m=this.v[i],o=m.obj;o.visible=h.grow>.01&&!(live?.[h.road]<.5);if(m.zone&&!m.edge&&h.R){m.edge=new T.Mesh((m.zone==2?arrowGeo:edgeGeo)(h),mm(MARK[h.hit],1.35));this.g.add(m.edge)}const mk=m.ring||m.edge;if(mk){const live=h.k>.05||h.warn>0;mk.visible=o.visible&&(h.fresh>0?(t*5%1)>.35:h.kind=='roll'&&!h.on&&h.warn>0?(t*6%1)>.35:h.kind=='drop'||h.kind=='zone'&&h.period?h.k>.5||h.warn>0&&(t*7%1)>.4||h.kind=='zone'&&h.k<=.5&&h.warn<=0&&m.zone==1:live);if(m.ring){m.ring.position.copy(h.p);m.ring.position.y+=.075;m.ring.rotation.y=t*.8;m.ring.scale.setScalar(Math.max(.01,h.grow*(h.kind=='roll'?h.k:1)))}}if(!o.visible)return;o.position.copy(h.p);o.position.y+=h.air;o.rotation.set(0,h.h,0);const g=h.grow;o.scale.setScalar(Math.max(.01,g*g*(3-2*g)));m.update?.(h,dt,t)})}
+ dispose(){this.g.removeFromParent()}}

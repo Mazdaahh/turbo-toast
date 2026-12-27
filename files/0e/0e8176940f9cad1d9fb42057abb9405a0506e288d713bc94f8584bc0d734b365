@@ -1,0 +1,197 @@
+// SUGAR RUSH WORKS: a lap through a mint and pink sweet factory.  s = metres along the lap (MARKS, D in candy_layout.js)
+//   2640- 100 packing hall, stands, gumball machine     1017-1128 up through the freezer
+//    100- 300 press line (conveyor belts, open tank)    1128-1549 once round the great cake, up to the icing
+//    297- 684 FORK: round the syrup vat, or the Gumdrop Line over it   1549-1669 the leap off the cake (no road)
+//    700-1010 candy-cane S-chain; Copper Pipe (hidden, lap 2)   1830-2240 FORK: round the wrapping machines, or the Wrapping Line belt
+//                                                       2240-2640 taffy hall, lollipop garden, home
+// The belts pull one way in each lane and swap at half time and again on the last lap.
+import * as MB from '../mobs.js';
+import {T,R,rr,std,add,box,cyl,sph,ico,inst,mat4,bake,tex} from '../util.js';
+import * as M from './mapkit.js';import {roadkit} from './roadkit.js';
+import * as K from './candy_kit.js';import {POINTS,BRANCHES,WIDTHS,EDGES,HOLES,CAKE,RING,MARKS as Mk,D,BELTS,VAT,WRAP,PIPE as HPIPE} from './candy_layout.js';import {HAZARDS,makeHazard} from './candy_life.js';
+const {C,G,S,CU,SWEET}=K,V=(...a)=>new T.Vector3(...a),pk=c=>new T.Color(c),H90=Math.PI/2,TAU=Math.PI*2;
+const W=10,WALL=13.2,FLOOR=-7,SYRUP=-4.6,TOP=92,X0=-90,X1=650,Z0=-430,Z1=420,GUM=[0,-330],SILO=[350,40],inHole=(s,m=0)=>HOLES.some(h=>s>h[0]-m&&s<h[1]+m),high=s=>s>Mk.climb+50&&s<Mk.land;
+//           from, surface,     road colours,        verge,     kerb,                  side wall, wall height
+const ZONES=[[0,'tiles',['#d88ab4','#d284ae'],'#bfe8dc',['#ff5a9e','#fff4e6'],['#4fd0b4','#fff0dc'],1.3],
+ [100,'belt',['#6c5a86','#6c5a86'],'#a8dccc',['#ffc94a','#5a3a70'],['#ff7ab4','#fff0dc','#4fd0b4'],1.3],
+ [330,'waffle',['#e0a868','#dca262'],'#9adcae',['#ff7ab4','#fff4e6'],['#fff4ee','#ffd0e2'],1.1],
+ [700,'sugar',['#7cc8b4','#74c0ac'],'#f4e4ec',['#ff5a9e','#fff4e6'],['#fff4ee','#f4d0e0'],1.2],
+ [Mk.ice0,'ice',['#8cc4ea','#86bee6'],'#e8f6ff',['#5a9ae0','#ffffff'],['#d4ecfc','#bce0f8'],1.3],
+ [Mk.climb,'waffle',['#f0b878','#eab070'],'#fff0f6',['#ff5a9e','#ffffff'],['#ff9ac8','#fff4f8','#ff9ac8','#ffd86a'],1.3],
+ [Mk.land,'sprinkles',['#c0a8e4','#c0a8e4'],'#ffd88a',['#ff7ab4','#fff4e6'],['#ffc94a','#ff8ab8','#8ad8c4','#a890f0'],1.3],
+ [1870+D,'swirl',['#e89ac0','#e89ac0'],'#c8a4e0',['#fff4e6','#ff5a9e'],['#ffb0d0','#fff0dc'],1.2],
+ [2060+D,'tiles',['#8e62b0','#885caa'],'#9adcae',['#ffc94a','#fff4e6'],['#d98a58','#e8a06c'],1],
+ [2280+D,'tiles',['#d88ab4','#d284ae'],'#bfe8dc',['#ff5a9e','#fff4e6'],['#4fd0b4','#fff0dc'],1.3]];
+const zone=s=>{let z=ZONES[0];for(const q of ZONES)if(s>=q[0])z=q;return z};
+
+function build({scene,track:tr}){
+ M.resetKit();K.resetKit();const L=tr.len,w=s=>tr.W(s),wl=s=>tr.WL(s),VT=tr.road(VAT),WR=tr.road(WRAP),PI=tr.road(HPIPE),hAt=s=>tr.at(s).p.y;
+ const H=M.course({scene,tr,NC:14,small:7000,shadow:2600}),{at,W3,strip,free,clear,keep,kind,put}=H,room=H.room;
+ const vm=(map,r=.4)=>std('#fff',{vertexColors:true,map,roughness:r}),tileT=K.tiles();
+ const mats={tiles:vm(tileT),belt:vm(K.belt(),.7),swirl:vm(K.swirl(),.25),sugar:vm(K.sugar(),.8),sprinkles:vm(K.sprinkles(),.6),ice:vm(K.ice(),.42),waffle:vm(K.waffle(),.8)},VSZ={tiles:5.6,belt:5.6,swirl:16.8,sugar:6,sprinkles:8,ice:7,waffle:4.2},solid=K.VC();
+ const edgeM=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),RK=roadkit({scene,tr,strip,W,edgeM});
+
+ /* ================= road, kerbs, walls down to the factory floor ================= */
+ const bounds=[...ZONES.map(z=>z[0]),L];
+ ZONES.forEach((z,k)=>{const a=bounds[k],b=Math.min(L,bounds[k+1]);
+  strip(tr,a,b,1,(s,i)=>inHole(s)?null:[[-w(s),0],[w(s),0,z[2][i&1]]],mats[z[1]],{vs:VSZ[z[1]]});
+  strip(tr,a,b,1,(s,i)=>{if(inHole(s))return null;const d=(i>>1)%2?'#ffffff':null,h=w(s)-.45,g=h-.3;return[[-h,.035],[-g,.035,'#ffffff'],[-.14,.035],[.14,.035,d],[g,.035],[h,.035,'#ffffff']]},edgeM,{small:1});
+  for(const q of[-1,1])strip(tr,a,b,q,(s,i)=>{if(inHole(s))return null;const u=w(s),x=wl(s),v=z[3],ke=z[4][(i>>1)&1],low=high(s)?-2.2:FLOOR-hAt(s),c=z[5][(i>>1)%z[5].length],h=z[6];
+   if(RK.covered(s,q))return[[u,-.005],[u+.5,-.16,v],[u+1.6,-.5,v],[x,-1.2,v],[x+.6,low,c]];
+   if(tr.dropAt(s,q))return[[u,0],[u+.8,.03,(i>>1)%2?'#fff2c0':'#ff4a6a'],[u+.8,-1,'#5a2a5c'],[u,-1.4,'#8a4a8a']];
+   if(tr.open(s,q,.5))return[[u,0],[u+.8,-.03,v],[x,-.06,v],[x+.3,-.1,v],[x+.6,low,v]];
+   return[[u,0],[u+.8,.05,ke],[x,0,v],[x+.02,h,c],[x+1,h,'#fff8f0'],[x+1.04,-.6,c],[x+1.06,low,'#9a78b8']]},mats.sugar,{cast:true})});
+ H.grid(W,'#5a2a5c','#fff8f0');
+ for(const e of EDGES)for(const s of[e.from-1,e.to+1]){const g=at(s,e.side*(w(s)+1.6));add(g,cyl(.35,.35,3,8),C('#ff5a9e'),0,1.3,0);add(g,sph(.6,9,7),G('#ffe27a',1.7),0,3.1,0)}
+
+ /* ================= the two forks and the pipe ================= */
+ RK.floor(VT,{mat:mats.waffle,vs:4.2,cols:(s,e,i)=>e?'#c89a70':(i>>2)%2?'#f0c088':'#e8b478',line:'#fff4e6',lipA:'#fff2c0',lipB:'#ff4a6a'});
+ RK.floor(WR,{mat:mats.belt,vs:5.6,cols:(s,e)=>e?'#4a3a62':'#7a689a',line:'#ffc94a'});
+ for(const[B,c,h]of[[VT,'#fff0dc',1.1],[WR,'#ff7ab4',1.4]])for(const q of[-1,1])strip(B,0,B.len,q,s=>{if(!RK.free(B,s,q))return null;const u=B.W(s),x=B.wall,low=FLOOR-B.at(s).p.y;return B.dropAt(s,q)?[[u+.7,0],[u+.7,-1,'#c89a70'],[u,-1.4,'#a87850']]:[[x-.2,0],[x,h,c],[x+.8,h,'#fff8f0'],[x+.84,low,c]]},mats.sugar,{cast:true});
+ // wafer piers under the Gumdrop Line, gumdrops riding its kerbs where there is a rail
+ for(let s=40;s<VT.len-40;s+=18){const g=at(s,0,{road:VT});for(const q of[-1,1]){add(g,box(1.6,8,3),C('#d8a068'),q*4.6,-5,0);for(const y of[-2.4,-4.4,-6.4])add(g,box(1.75,.35,3.15),C('#fff4e6'),q*4.6,y,0);if(!VT.dropAt(s,q)&&RK.free(VT,s,q))add(g,sph(1,10,7),S(SWEET[(s|0)%6]),q*(VT.wall+.4),1.2,0)}}
+ // copper pipe: rings of light inside, a candy barricade until half time
+ {const ringP=(r,n=9)=>Array.from({length:n+1},(_,k)=>{const a=2.1*(1-k/n);return[Math.sin(a)*r,3.3+Math.cos(a)*r]}),A=ringP(6.4),B2=ringP(6.95),inn=std('#fff',{vertexColors:true,side:T.DoubleSide,roughness:.3});let t0=0,t1=PI.len;
+  const ok=b=>[-7,0,7].every(l=>{const p=PI.at(b,l).p,n=tr.nearMain(p.x,p.z);return n.d>tr.WL(n.s)+1});while(!ok(t0)&&t0<90)t0+=1;while(!ok(t1)&&t1>100)t1-=1;
+  RK.floor(PI,{mat:mats.sugar,cols:(s,e,i)=>(i>>1)%2?'#ffb8d8':'#ff9ac8',line:'#8affd8'});
+  for(const q of[-1,1]){strip(PI,t0,t1,q,(s,i)=>A.map(([l,y],k)=>[l,y,((i>>1)+k)%4<2?'#c04a80':'#c87c50']),inn);strip(PI,t0,t1,q,(s,i)=>B2.map(([l,y],k)=>[l,k?y:-.4,i%6==0?'#f4bc8c':'#d88a58']),inn,{cast:true})}
+  for(let b=t0+5;b<t1-3;b+=9){const g=at(b,0,{road:PI,small:1});for(let k=0;k<9;k++){const a=-1.6+k*.4;add(g,sph(.34,6,5),G(k%2?'#8affe0':'#ffe08a',2),Math.sin(a)*6.05,3.3+Math.cos(a)*6.05,0)}}
+  for(const[b,q]of[[t0,1],[t1,-1]]){const g=at(b,0,{road:PI});add(g,K.arch(9.4,14,6.3,3.6,3),C('#4fd0b4'),0,-.2,q*-.4);add(g,box(19.4,1.2,3.6),C('#fff0dc'),0,14,q*-.4)}}
+ const plug=bake(RK.gate(PI,(g,s)=>{for(let k=0;k<2;k++)add(g,box(1.9,1.45,1.9),C(SWEET[((s|0)+k*2)%6]),0,.75+k*1.5,0,0,k*.4)}));scene.add(plug);
+
+ /* ================= conveyor belts on the road ================= */
+ const arrowT=(bg,fg)=>{const t=tex(64,64,g=>{g.fillStyle=bg;g.fillRect(0,0,64,64);g.fillStyle=fg;for(let i=0;i<24;i++){g.fillRect(8+i,36-i,4,14);g.fillRect(52-i,36-i,4,14)}});t.wrapS=t.wrapT=T.RepeatWrapping;return t};
+ const beltM=[-1,1].map(()=>new T.MeshBasicMaterial({side:T.DoubleSide})),tGo=[arrowT('#1f8a70','#b8ffe0'),arrowT('#1f8a70','#b8ffe0')],tStop=[arrowT('#a02860','#ffd0e4'),arrowT('#a02860','#ffd0e4')];
+ for(const t of tStop){t.repeat.y=-1}
+ for(const b of BELTS){const P=tr.road(b.road);[-1,1].forEach((q,n)=>{const X=[],U=[];for(let i=0;i<b.len/2;i++){const s=b.s+i*2,pt=(s,l)=>P.at(s,q*4.6+l,.05).p;for(const[p,u,v]of[[pt(s,-2.7),0,i],[pt(s,2.7),1,i],[pt(s+2,-2.7),0,i+1],[pt(s,2.7),1,i],[pt(s+2,2.7),1,i+1],[pt(s+2,-2.7),0,i+1]]){X.push(p.x,p.y,p.z);U.push(u,v/2.5)}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(X,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));const m=new T.Mesh(g,beltM[n]);scene.add(m)});
+  // rollers and a sign gantry at the mouth of each belt
+  const g=at(b.s-3,0,{road:P}),x=P.W(b.s)+1.4;for(const q of[-1,1]){add(g,box(.9,9,.9),C('#ffc94a'),q*x,4.4,0);add(g,cyl(.7,.7,5.4,10),CU(),q*4.6,.1,3,0,0,H90);add(g,cyl(.7,.7,5.4,10),CU(),q*4.6,.1,-b.len-3,0,0,H90)}add(g,box(x*2+1,1.2,1),C('#4fd0b4'),0,9,0);for(const q of[-1,1])add(g,sph(.8,9,7),G('#fff0b0',1.6),q*4.6,7.9,0)}
+ const setBelts=n=>{const rev=n==2;beltM.forEach((m,i)=>{const fwd=(i==0)!=rev;m.map=fwd?tGo[i]:tStop[i];m.needsUpdate=true})};setBelts(1);
+
+ /* ================= the hall ================= */
+ const plane=(x0,x1,z0,z1,y,mat,k)=>{const g=new T.PlaneGeometry(x1-x0,z1-z0).rotateX(-H90),u=g.attributes.uv;for(let i=0;i<4;i++)u.setXY(i,u.getX(i)*(x1-x0)/k,u.getY(i)*(z1-z0)/k);const m=add(room,g,mat,(x0+x1)/2,y,(z0+z1)/2);m.castShadow=false};
+ plane(X0,X1,Z0,Z1,FLOOR,std('#a8dccc',{map:tileT,roughness:.35}),16);
+ {const mint=C('#5cc8b0'),cream=C('#fff0dc'),pink=C('#ff7ab4'),plum=C('#9a5a96'),win=G('#cfeaff',.9);
+  const side=(x0,z0,x1,z1)=>{const len=Math.hypot(x1-x0,z1-z0),g=new T.Group();g.position.set(x0,0,z0);g.rotation.y=-Math.atan2(z1-z0,x1-x0);room.add(g);const bar=(y,h,m,t)=>add(g,box(len,h,t),m,len/2,y+h/2,0);
+   bar(FLOOR,16,cream,1.6);bar(1,2.4,mint,2.2);bar(9,1.2,pink,2.6);bar(32,1.2,mint,2.4);bar(33,TOP-33,cream,1.4);bar(44,2,pink,2);bar(TOP,1.6,plum,3);
+   for(let a=8;a<len;a+=22){add(g,box(2,TOP+7,2.4),mint,a,TOP/2-3.5,0);if(a+11<len)add(g,box(13,19,.4),win,a+11,21,0)}};
+  side(X0,Z0,X1,Z0);side(X1,Z0,X1,Z1);side(X1,Z1,X0,Z1);side(X0,Z1,X0,Z0);
+  for(let x=X0+60;x<X1;x+=120)add(room,box(1.6,2,Z1-Z0),plum,x,TOP,(Z0+Z1)/2);
+  for(let z=Z0+60;z<Z1;z+=130)add(room,box(X1-X0,2,1.6),plum,(X0+X1)/2,TOP+1,z);
+  for(let x=X0+60;x<X1;x+=120)for(let z=Z0+40;z<Z1;z+=90){add(room,cyl(.12,.12,9,4),plum,x,TOP-5,z);add(room,new T.ConeGeometry(3.6,2.8,12,1,true),std('#ff7ab4',{side:T.DoubleSide}),x,TOP-10,z);add(room,sph(1.4,8,6),G('#fff0c8',1.5),x,TOP-11,z)}}
+ // syrup: the vat under the Gumdrop Line, the channel below the gantry, the tank by the press line
+ const syM=std('#ff5aa0',{roughness:.08,flatShading:false,emissive:'#b0306a',emissiveIntensity:.35}),pans=[[195,-300,150,110],[528,90,52,220],[34,-170,40,110]];
+ for(const[x,z,a,b]of pans){plane(x-a/2,x+a/2,z-b/2,z+b/2,SYRUP,syM,20);for(const q of[-1,1]){add(room,box(a+3,3,1.6),C('#fff0dc'),x,FLOOR+1.5,z+q*(b/2+.8));add(room,box(1.6,3,b),C('#fff0dc'),x+q*(a/2+.8),FLOOR+1.5,z)}}
+ const inPan=(x,z,m=4)=>pans.some(([a,b,c,d])=>Math.abs(x-a)<c/2+m&&Math.abs(z-b)<d/2+m);
+ const bub=[];for(const[x,z,a,b]of pans)for(let i=0;i<14;i++)bub.push([x+rr(-.46,.46)*a,SYRUP,z+rr(-.46,.46)*b,rr(.8,2.2),rr(.3,.6),R()]);
+ const bubI=inst(scene,sph(1,8,5),std('#ff8ac0',{roughness:.08,flatShading:false}),bub.map(()=>new T.Matrix4()));bubI.frustumCulled=false;bubI.castShadow=false;
+
+ /* ================= start: gantry, stands, gumball machine ================= */
+ const signM=new T.MeshBasicMaterial({map:K.signTex()}),candyPole=std('#fff',{map:K.stripes('#ff6fae','#fff8f0'),roughness:.3,flatShading:false});
+ {const g=at(0,0);for(const q of[-1,1]){add(g,cyl(1.5,1.5,13,12),candyPole,q*17,6,0);add(g,sph(2.3,12,9),S('#4fd0b4'),q*17,13.6,0)}add(g,box(32,5.6,1.3),C('#fff0dc'),0,11.6,0);add(g,K.plate('start',20,5),signM,0,11.6,.7);const b=add(g,K.plate('start',20,5),signM,0,11.6,-.7);b.rotation.y=Math.PI;for(let i=0;i<14;i++)add(g,sph(.3,6,5),G(SWEET[i%6],1.8),-14.3+i*2.2,8.6,.4)}
+ const tm=K.tintMat(),cm=K.crowdMat();kind('bot',MB.as('candybot',K.fanBot()),cm,{fine:1,cast:false});kind('mallow',MB.as('mallow',K.fanMallow()),cm,{fine:1,cast:false});
+ kind('cane',K.caneGeo(),tm,{tints:['#ff5a9e','#38c8a8','#a070f0']});kind('lolly',K.lollyGeo(),tm,{tints:['#ff5a9e','#38c8a8','#ffb52e','#8a6cf0','#38b0f0']});kind('drop',K.dropGeo(),tm,{fine:1,tints:SWEET.slice(0,6),cast:false});kind('pop',K.icePopGeo(),tm,{tints:['#ff6fae','#ff9a4a','#8a6cf0','#4fd0b4'],fine:1});
+ for(const q of[-1,1])for(let t=0;t<3;t++){const y=1.1+t*1.6;for(let s=-44;s<44;s+=11)add(at(s+5.5,q*(wl(s)+4+t*3.2)),box(3.2,y-FLOOR,10.9),C(['#fff0dc','#ff9ac4','#7ad8c0'][(t+(s+44)/11)%3|0]),0,(y+FLOOR)/2,0);
+  for(let s=-42;s<43;s+=2.4)if(R()<.7){const a=tr.at(s+rr(-.4,.4),q*(wl(s)+4+t*3.2));put(R()<.62?'bot':'mallow',a.p.x,a.p.y+y,a.p.z,Math.atan2(a.r.x,a.r.z)+(q<0?Math.PI:0)+rr(-.25,.25),rr(1.15,1.5))}}
+ const balls=[];{const[x,z]=GUM,g=W3(x,FLOOR,z);keep(x,z,22);add(g,K.lathe([[0,0],[17,0],[17,2],[15,3.4],[12.6,5],[12.6,18],[15,20],[15,21.6],[0,21.6]],24),S('#ff6fae'));add(g,cyl(12.8,12.8,1.6,24),S('#fff0dc'),0,9,0);add(g,cyl(15.3,15.3,1.2,24),CU(),0,21,0);add(g,box(9,9,2.4),C('#4fd0b4'),0,11,12);add(g,box(4.6,4,.8),C('#4a2a5c'),0,9,13.4);add(g,cyl(1.9,1.9,1,14),CU('#f0b07c'),0,14,13.4,H90);
+  add(g,K.lathe([[0,50.4],[6.4,50.2],[9,48.6],[10.4,47.4],[10.4,46.4],[0,46.4]],24),S('#ff6fae'));add(g,sph(1.9,10,8),S('#ffc94a'),0,51.6,0);for(let i=0;i<8;i++){const a=i/8*TAU;add(g,sph(.8,7,5),G('#fff0b0',1.5),Math.sin(a)*15.4,21,Math.cos(a)*15.4)}
+  const glass=new T.Mesh(sph(16.2,28,18),std('#dff6ff',{transparent:true,opacity:.08,roughness:.05,flatShading:false,depthWrite:false}));glass.position.set(x,FLOOR+34,z);glass.renderOrder=2;scene.add(glass);
+  for(let i=0;i<80;i++){const u=i/80,h=-13+Math.pow(u,.8)*17,r=Math.sqrt(Math.max(1,185-h*h))*Math.sqrt(R());balls.push([r,h,R()*TAU,rr(.5,1.4),u>.72?1:0,R()*9])}}
+ const ballI=inst(scene,ico(2.1,1),std('#fff',{roughness:.18,flatShading:false}),balls.map(()=>new T.Matrix4()),SWEET);ballI.castShadow=false;ballI.frustumCulled=false;
+
+ /* ================= press line: stamping presses, belts of sweets beside the road ================= */
+ const heads=[],movers=[],press=(s,q,o)=>{if(!free(tr.at(s,q*(wl(s)+7)).p.x,tr.at(s,q*(wl(s)+7)).p.z,3))return;const g=at(s,q*(wl(s)+7));for(const e of[-1,1]){add(g,box(1.6,22,2.2),C('#4fd0b4'),0,4,e*4.4);add(g,box(1.7,1.2,2.3),C('#ffc94a'),0,3.6,e*4.4)}add(g,box(3.8,3.4,11.4),C('#ff7ab4'),0,15.6,0);add(g,box(3.9,.7,11.5),C('#fff0dc'),0,14.6,0);add(g,cyl(1.5,1.5,2.4,12),CU(),0,18.2,0);add(g,box(5.4,1.4,5.4),C('#8a6ab0'),0,-.4,0);heads.push([g.position.clone(),g.rotation.y,o])};
+ for(let i=0;i<5;i++){press(118+i*24,-1,i*.37);press(130+i*24,1,i*.37+.5)}for(let i=0;i<4;i++)press(1600+D+i*30,-1,i*.29);
+ const hg=new K.Geo();hg.part(box(3.2,2.2,4.6),'#ff6fae',0,1.1,0);hg.part(box(3.3,.5,4.7),'#fff0dc',0,.6,0);hg.part(cyl(.7,.7,9,8),'#e8a878',0,6.5,0);const hgeo=hg.done(),headM=heads.map(([pos,ry])=>{const m=new T.Mesh(hgeo,solid);m.position.copy(pos);m.rotation.y=ry;scene.add(m);return m});
+ const mover=(s0,s1,q,off)=>{for(let s=s0;s<s1;s+=6){const g=at(s+3,q*(wl(s)+off));add(g,box(4.6,.9,6.2),C('#4fd0b4'),0,.9,0);add(g,box(3.8,.24,6.3),C('#5a4a72'),0,1.45,0);for(const e of[-1,1])add(g,box(.5,.8,6.2),C('#ff7ab4'),e*2.3,1.6,0);add(g,box(1,-FLOOR,1),C('#8a6ab0'),0,FLOOR/2,0);movers.push([tr.at(s,q*(wl(s)+off),1.8).p,tr.at(s+6,q*(wl(s+6)+off),1.8).p])}};
+ mover(180,246,-1,15);mover(345,400,-1,6);mover(1880+D,1990+D,1,6);mover(1482+D,1530+D,1,7);
+ const candyI=inst(scene,K.wrapGeo(),tm,movers.map(()=>new T.Matrix4()),SWEET.slice(0,6));candyI.frustumCulled=false;candyI.castShadow=false;
+
+ /* ================= candy canes, gantry freezer, silo, wrapping, taffy, garden ================= */
+ const scatter=(x0,x1,z0,z1,n,r,f)=>{for(let i=0,k=0;i<n*14&&k<n;i++){const x=rr(x0,x1),z=rr(z0,z1);if(!clear(x,z,r)||inPan(x,z))continue;keep(x,z,r*.8);f(x,z,k++)}};
+ for(let s=700;s<1010;s+=8)for(const q of[-1,1]){const p=tr.at(s,q*(wl(s)+4.5+rr(0,3))).p;if(free(p.x,p.z,.8)&&!inPan(p.x,p.z)){if((s>>3)%3)put('cane',p.x,FLOOR,p.z,rr(0,TAU),rr(1,1.6));else put('drop',p.x,p.y-.2,p.z,0,rr(1.1,1.8))}}
+ scatter(330,540,-245,-40,46,3.4,(x,z)=>put('cane',x,FLOOR,z,rr(0,TAU),rr(1,1.8)));
+ scatter(330,540,-250,-40,22,4,(x,z,k)=>add(W3(x,FLOOR,z),sph(rr(3,6),10,6),S(k%2?'#fff6fa':'#ffe0ee'),0,-.4,0,0,0,0,1,.5,1));
+ {const P=[[0,13.6],[5,13.4],[10,12.2],[13.6,9.4],[15,5.6],[15,0]],c=['','#a4d0f0','#8abce6','#7ab0e2','#8abce6','#9cc8ec'],iceM=std('#fff',{vertexColors:true,map:mats.ice.map,side:T.DoubleSide,roughness:.55});
+  for(const q of[-1,1])strip(tr,Mk.ice0+16,Mk.ice1-8,q,(s,i)=>q>0&&tr.dropAt(s,q)?P.slice(0,3).map(([l,y],k)=>[l,y,k?c[k]:null]):P.map(([l,y],k)=>[l,y,k?((i>>1)%3==0?'#d8f0ff':c[k]):null]),iceM,{vs:7,cast:true});
+  for(const s of[Mk.ice0+15,Mk.ice1-6]){const g=at(s,0);for(let i=0;i<9;i++)add(g,new T.ConeGeometry(.6,rr(1.6,3),5),C('#d4f0ff'),-10+i*2.5,12.2-Math.abs(i-4)*.4,0,Math.PI);for(let i=0;i<7;i++)add(g,sph(rr(1.6,2.4),8,6),S('#ffffff'),-12+i*4,14.6-Math.abs(i-3)*1.1,0)}
+  for(let s=Mk.ice0+4;s<Mk.ice1;s+=11)for(const q of[-1,1]){if(s>Mk.ice0+12&&s<Mk.ice1-6){add(at(s,q*9.6,{y:11.6,small:1}),box(.6,.24,6),G('#bfeaff',1.5),0,0,0,0,0,-q*.6);continue}const p=tr.at(s,q*(wl(s)+5)).p;if(free(p.x,p.z,1))put('pop',p.x,FLOOR,p.z,rr(0,TAU),rr(1.8,2.8))}
+  for(let s=Mk.ice0;s<Mk.climb+40;s+=16)for(const q of[-1,1]){const g=at(s,q*(wl(s)-1),{small:1}),y=hAt(s)-FLOOR;if(y>1.5)add(g,box(1.4,y,1.4),C('#8a6ab0'),0,-y/2-1,0)}}
+ const spr=[];{const[x,z]=SILO,g=W3(x,FLOOR,z),layer=['#ff9ac4','#ffd86a','#8ad8c4','#b8a0f0','#ffb088'];keep(x,z,26);
+  layer.forEach((c,i)=>{add(g,cyl(18,18,6,28),C(c),0,17+i*6,0);add(g,cyl(18.4,18.4,.7,28),C('#fff0dc'),0,14+i*6,0)});add(g,K.lathe([[2.6,3.6],[2.6,5.4],[18.4,14.2]],28),CU());add(g,K.lathe([[0,52],[4,51.4],[19.4,45.6],[19.4,44],[18,44]],28),S('#4fd0b4'));add(g,sph(2.2,10,8),S('#ff6fae'),0,53,0);for(let i=0;i<8;i++){const a=i/8*TAU+.2;add(g,box(1.8,20,1.8),C('#4fd0b4'),Math.sin(a)*17,9,Math.cos(a)*17,0,a)}add(g,new T.ConeGeometry(13,5,20),C('#ffe8a0'),0,2.5,0);
+  for(let i=0;i<50;i++)spr.push([rr(-1.8,1.8),rr(-1.8,1.8),R()])}
+ const sprI=inst(scene,box(.25,.25,1),std('#fff',{roughness:.4}),spr.map(()=>new T.Matrix4()),SWEET.slice(0,6));sprI.castShadow=false;sprI.frustumCulled=false;
+ // wrapping machines: arches over the belt road and crates stacked inside the loop
+ for(let s=70;s<WR.len-60;s+=34){if([-1,1].some(q=>{const p=WR.at(s,q*11.4).p,n=tr.nearMain(p.x,p.z);return n.d<tr.WL(n.s)+1.8}))continue;const g=at(s,0,{road:WR});add(g,K.arch(12.4,12,9.8,4.4,2.4),C(SWEET[(s/34|0)%5]),0,-.2,0);for(const q of[-1,1])add(g,cyl(1,1,.6,12),G('#fff0b0',1.5),q*11,10,1.4,H90)}
+ for(let s=1500+D;s<1850+D;s+=13)for(const q of[-1,1]){const p=tr.at(s+rr(-3,3),q*(wl(s)+rr(6,16))).p;if(!clear(p.x,p.z,3)||inPan(p.x,p.z))continue;keep(p.x,p.z,3);const c=SWEET[(s|0)%6],h=rr(3.4,5);K.crate(W3(p.x,FLOOR,p.z,rr(0,1.5)),h,-FLOOR+h*.4,h,c,'#fff8f0');if(R()<.5)K.crate(W3(p.x,p.y+h*.4,p.z,rr(0,1.5)),h*.7,h*.6,h*.7,SWEET[(s+2|0)%6],'#fff8f0')}
+ // taffy hall: ropes of taffy stretched over the road between turning arms
+ const arms=[];{const mm=[];for(let i=0;i<9;i++){const s=1885+D+i*19,a=tr.at(s,0);mm.push(mat4(V(a.p.x,19,a.p.z),Math.atan2(-a.r.z,a.r.x)+(i%2?.12:-.12),1));for(const q of[-1,1]){const p=tr.at(s,q*17.6).p;if(!free(p.x,p.z,1.5))continue;const g=at(s,q*17.6);add(g,box(3.6,26,3.6),C('#4fd0b4'),0,6,0);add(g,box(4,1.3,4),C('#ff7ab4'),0,14,0);arms.push([p.x,19,p.z,g.rotation.y,q])}}
+  K.ropes(scene,mm,['#ff6fae','#ff9ac8','#4fd0b4','#ffc94a','#a884f0'])}
+ const ag=new K.Geo();for(const q of[-1,1]){ag.part(box(.8,5.4,.8),'#fff0dc',0,q*2.7,0);ag.part(cyl(.5,.5,2.6,8),'#e8a878',0,q*5.2,0,0,0,H90)}ag.part(cyl(1.1,1.1,1.4,10),'#ff6fae',0,0,0,0,0,H90);const armI=inst(scene,ag.done(),solid,arms.map(()=>new T.Matrix4()));armI.frustumCulled=false;armI.castShadow=false;
+ // lollipop garden
+ for(let s=2062+D;s<2280+D;s+=7.5)for(const q of[-1,1]){const p=tr.at(s+rr(-2,2),q*(wl(s)+4+rr(0,6))).p;if(free(p.x,p.z,1.5))put('lolly',p.x,p.y-.6,p.z,Math.atan2(tr.at(s).t.x,tr.at(s).t.z)+rr(-.5,.5),rr(.8,1.4))}
+ scatter(-80,150,110,380,60,3,(x,z,k)=>k%3?put('lolly',x,FLOOR,z,rr(0,TAU),rr(1,1.9)):add(W3(x,FLOOR,z),sph(rr(3,5),10,7),S(['#8adcb0','#ffb4d0','#7cd0a8'][k%9/3|0]),0,1,0,0,0,0,1,.8,1));
+ // giant jars, tanks and crates across the rest of the floor
+ let ji=0;const fill=(x0,x1,z0,z1,n)=>scatter(x0,x1,z0,z1,n,7,(x,z)=>{ji++;const g=W3(x,FLOOR,z,rr(0,TAU)),r=rr(5,7.5);if(ji%3==0)K.jar(g,Math.round(r),[16,22,28][ji%9/3|0],SWEET[ji%5]);else if(ji%3==1)K.tank(g,r,[18,24,30][ji%9/3|0],SWEET[(ji>>1)%5]);else{const c=SWEET[ji%6];K.crate(g,r*1.3,r,r*1.3,c,'#fff8f0',-r*.7,0,0,.1);K.crate(g,r*1.2,r,r*1.2,SWEET[(ji+2)%6],'#fff8f0',r*.7,0,.3,-.15);K.crate(g,r,r,r,SWEET[(ji+4)%6],'#fff8f0',0,r,0,.4)}});
+ fill(-85,-24,-400,100,16);fill(20,100,-240,80,12);fill(110,330,-250,80,26);fill(20,390,-420,-370,12);fill(330,640,-420,-285,14);fill(580,640,-270,400,20);fill(170,250,360,410,5);fill(280,520,370,410,9);fill(160,480,100,220,14);
+ // bend chevrons
+ const chevM=new T.MeshBasicMaterial({map:K.signTex()});H.bends((s,q,c)=>{if(tr.dropAt(s,q)||s>Mk.ice0+8&&s<Mk.ice1||inHole(s,6))return;const g=at(s,q*(wl(s)+1.6),{yaw:-q*.55,small:1});for(const x of[-1.2,1.2])add(g,cyl(.15,.15,3,6),CU(),x,1.3,-.14);add(g,box(4,2,.18),C('#4a2a5c'),0,2.6,-.06);add(g,K.plate('chev',3.7,1.7,c<0),chevM,0,2.6,.05)},{step:9,min:58});
+ // fork signs and painted arrows
+ for(const[B,a,b]of[[VT,'ROUND THE VAT','GUMDROP LINE'],[WR,'THE LONG WAY','WRAPPING LINE']]){const n=RK.nose(B),g=W3(n.p.x,n.p.y,n.p.z,n.yaw);RK.sign(g,[{text:a,side:-n.side,bg:'#fff0dc',fg:'#5a2a5c'},{text:b,side:n.side,bg:'#ff5a9e',fg:'#fff8f0'}],{post:CU(),tip:G('#ffc94a',1.4)});for(let k=0;k<2;k++)for(const q of[-1,1])RK.arrow(at(B.s0-42+k*13,q*4.6,{y:.05,yaw:-q*.25,small:1}),G(q<0?'#fff4e6':'#ffc94a',1.2))}
+
+ /* ================= the great cake: the road winds once round it, up to the icing ================= */
+ const swirlR=[],topper=new T.Group(),flames=[];{const[x,z]=CAKE,g=new T.Group();g.position.set(x,0,z);room.add(g);keep(x,z,RING+16);const ice=['#ff8ec0','#fff4f8','#ffb0d4','#fffaf0'],sponge=['#f0c088','#e8b078'];
+  const tier=(r,y0,y1,c,n)=>{add(g,cyl(r,r,y1-y0,40),C(c,{roughness:.55}),0,(y0+y1)/2,0);add(g,cyl(r+.3,r+.3,1.6,40),C('#d89a5c'),0,y0+(y1-y0)*.42,0);for(let k=0;k<n;k++){const a=k/n*TAU,h=2.6+1.8*Math.abs(Math.sin(k*2.3));add(g,cyl(1.5,1.5,h,8),S('#ffffff'),Math.sin(a)*(r+.1),y1-h/2,Math.cos(a)*(r+.1));add(g,sph(1.5,8,6),S('#ffffff'),Math.sin(a)*(r+.1),y1-h,Math.cos(a)*(r+.1));if(k%2==0)add(g,sph(1.5,8,6),S(SWEET[k%6]),Math.sin(a)*(r-1.6),y1+1,Math.cos(a)*(r-1.6))}add(g,cyl(r+.9,r+.9,1.3,40),S('#ffffff'),0,y1,0);for(let k=0;k<n*2;k++){const a=k/n/2*TAU;add(g,sph(1.25,7,5),S(k%2?'#ff8ec0':'#fff4f8'),Math.sin(a)*(r+.6),y0+.8,Math.cos(a)*(r+.6))}};
+  tier(38,FLOOR,11,ice[0],24);tier(33,11,28,ice[1],20);tier(27,28,45,ice[2],18);
+  // sprinkles baked into the sides and lit windows: somebody lives in there
+  for(let k=0;k<150;k++){const a=k*2.4,lv=k%3,r=[38,33,27][lv]+.1,y=[-4,14,31][lv]+(k*7.3%11);add(g,box(.5,1.7,.5),C(SWEET[k%6]),Math.sin(a)*r,y,Math.cos(a)*r,0,a,k)}
+  for(let k=0;k<14;k++){const a=k/14*TAU+.2,lv=k%2,r=[38,33][lv],y=[4,20][lv],h=new T.Group();h.position.set(Math.sin(a)*r,y,Math.cos(a)*r);h.rotation.y=a;g.add(h);add(h,cyl(2,2,1,12),C('#c0506a'),0,0,0,H90);add(h,cyl(1.5,1.5,1.2,12),G('#ffe9a0',1.4),0,0,0,H90)}
+  // the top layer turns: candy canes, a giant strawberry, candles
+  const t=new T.Group();add(t,cyl(18,19,15,32),S('#ff8ec0'),0,53,0);add(t,cyl(19.4,19.4,1.4,32),S('#ffffff'),0,60.5,0);for(let k=0;k<12;k++){const a=k/12*TAU;add(t,sph(2.2,9,7),S(k%2?'#ffffff':'#ff5a9e'),Math.sin(a)*17,61.6,Math.cos(a)*17);add(t,box(1.2,13,1.2),C(k%2?'#fff4f8':'#ffd86a'),Math.sin(a)*18.7,53,Math.cos(a)*18.7,0,a)}
+  add(t,sph(8.6,16,12),S('#e8243c'),0,66,0,0,0,0,1,1.12,1);for(let k=0;k<34;k++){const a=k*2.4,h=-.9+k*.055,r=Math.sqrt(1-h*h)*8.7;add(t,sph(.42,5,4),C('#ffe27a'),Math.sin(a)*r,66+h*9.6,Math.cos(a)*r)}for(let k=0;k<7;k++){const a=k/7*TAU;add(t,new T.ConeGeometry(1.7,6.4,4),C('#4ab85a'),Math.sin(a)*2.6,75.4,Math.cos(a)*2.6,Math.cos(a)*1.15,0,-Math.sin(a)*1.15)}
+  for(let k=0;k<6;k++){const a=k/6*TAU+.3,q=[Math.sin(a)*13.4,Math.cos(a)*13.4];add(t,cyl(.95,.95,10,10),std('#fff',{map:K.stripes(SWEET[k],'#fff8f0'),roughness:.35}),q[0],66,q[1]);flames.push([q[0],72.6,q[1]])}
+  topper.add(bake(t));topper.position.set(x,0,z);scene.add(topper);const fl=new T.InstancedMesh(new T.ConeGeometry(.95,3.2,7),new T.MeshBasicMaterial({color:pk('#ffb040').multiplyScalar(2)}),6);fl.frustumCulled=false;topper.add(fl);topper.fl=fl;
+  // wafer brackets carry the road, a biscuit deck under it, gumdrop lamps along the outside
+  strip(tr,Mk.climb+40,Mk.leap,1,(s,i)=>[[-wl(s)-1,-2.1],[0,-2.6,'#e8b478'],[wl(s)+1,-2.1,'#d8a068']],mats.waffle,{vs:4.2});
+  for(let s=Mk.climb+46;s<Mk.leap-60;s+=12){const u=wl(s),b=at(s,u-1,{y:-3}),k=Math.round(s/12);add(b,box(16,1.3,2.2),C('#d8a068'),6.5,0,0);add(b,box(1.3,8,2),C('#fff0dc'),12,-3.6,0,0,0,.7);const l=at(s,-(u+.4),{y:.6,small:1});add(l,sph(1.15,9,7),S(SWEET[k%6]),0,1,0);if(k%2){add(l,cyl(.22,.22,6,6),CU(),0,3.6,0);add(l,sph(.95,8,6),G(['#ffe27a','#8affe0','#ff9ad0'][k%3],1.6),0,7,0)}}
+  for(const s of[Mk.leap-58,Mk.leap-16]){const h=hAt(s);for(const q of[-1,1]){const pp=tr.at(s,q*8.6).p;if(tr.near(pp.x,pp.z,0).d<WALL+1.5)continue;add(at(s,q*8.6,{y:-h+FLOOR}),cyl(1.5,1.9,h-FLOOR-2,12),candyPole,0,(h-FLOOR-2)/2,0)}}
+  // the edge of the icing, a gate of canes, and doughnuts to fly through
+  const u=wl(Mk.leap),e=at(Mk.leap+.6,0);add(e,box(2*u+3,2.6,2),S('#ffffff'),0,-1.5,0);for(let k=0;k<9;k++){add(e,cyl(1.2,1.2,2.4+k%3*1.5,8),S('#ffffff'),(k-4)*u/4.2,-3-(k%3)*.7,.5);add(e,sph(1.2,8,6),S('#ffffff'),(k-4)*u/4.2,-4.2-(k%3)*1.4,.5)}const gt=at(Mk.leap-6,0);for(const q of[-1,1]){add(gt,cyl(1.2,1.2,17,12),candyPole,q*(u+1.8),7,0);add(gt,new T.TorusGeometry(3.6,1.2,10,14,Math.PI),candyPole,q*(u-1.8),15.5,0)}
+  const l0=at(Mk.land-.8,0);add(l0,box(2*wl(Mk.land)+3,6,2),C('#ffc94a'),0,-3.3,0);for(let k=0;k<9;k++)add(l0,sph(1.1,8,6),S(SWEET[k%6]),(k-4)*3,-.6,.9);
+  for(let i=0;i<4;i++){const s=Mk.leap+(Mk.land-Mk.leap)*(.15+i*.23),q=new T.Group();add(q,new T.TorusGeometry(14.6,2.1,10,34),C('#e8b070',{roughness:.7}),0,0,-.6);add(q,new T.TorusGeometry(14.6,2,10,34),S(['#ff6fae','#4fd0b4','#ffc94a','#a884f0'][i]),0,0,.6);for(let k=0;k<40;k++){const a=k*2.4,r=14.6+Math.sin(k*3)*1.2;add(q,box(.45,1.5,.4),C(SWEET[k%6]),Math.cos(a)*r,Math.sin(a)*r,2.4,0,0,k)}const b=bake(q),o=new T.Group();o.add(b);tr.put(o,s,0,5,0,true);scene.add(o);swirlR.push(b)}
+  const pl=new T.PointLight('#ff9ad0',160,80,1.4);pl.position.set(x+20,30,z+40);scene.add(pl)}
+ /* ================= puddles, last-lap party ================= */
+ const puddle=(h,c)=>{const P=[],I=[],n=18;for(let i=0;i<=n;i++){const u=i/n,hw=h.hw*Math.pow(Math.sin(Math.PI*(.05+u*.9)),.45);for(const q of[-1,1])P.push(...tr.at(h.s+u*h.len,h.lat+q*hw,.06).p);if(i)I.push(i*2-2,i*2-1,i*2,i*2-1,i*2+1,i*2)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setIndex(I);g.computeVertexNormals();const m=new T.Mesh(g,std(c,{roughness:.08,flatShading:false,side:T.DoubleSide,emissive:c,emissiveIntensity:.25}));scene.add(m);return m};
+ const hz=id=>HAZARDS.find(h=>h.id==id);puddle(hz('syr1'),'#ffb52e');const syr2=puddle(hz('syr2'),'#ff4f9a');
+ const FW=[];for(let i=0;i<18;i++){const a=tr.at(i/18*L+20,(i%2?1:-1)*rr(10,34));FW.push(V(a.p.x,Math.max(22,a.p.y+16)+rr(0,10),a.p.z))}const pop=K.fireworks(scene,FW);
+ const light=(c,i,d,p)=>{const l=new T.PointLight(c,i,d,1.5);l.position.copy(p);scene.add(l);return l};light('#7ac4ff',60,70,tr.at((Mk.ice0+Mk.ice1)/2,0,9).p);light('#ffb0d8',30,50,PI.at(PI.len/2,0,6).p);const party=light('#ff3a9a',0,110,V(0,18,0));
+
+ const cull=H.done(),thin=M.sieve(scene),vents=[];for(const[x,z,a,b]of pans)for(let i=0;i<4;i++)vents.push(mat4(V(x+rr(-.4,.4)*a,SYRUP+.6,z+rr(-.4,.4)*b),rr(0,6),1.6));vents.push(mat4(V(SILO[0],FLOOR+54,SILO[1]),0,4));K.steam(scene,vents);
+ const hemi=scene.children.find(o=>o.isHemisphereLight),sun=scene.children.find(o=>o.isDirectionalLight),h0=hemi.intensity,s0=sun.intensity,hA=hemi.color.clone(),hB=pk('#f0a8e8'),fogA=scene.fog.color.clone(),fogB=pk('#d890c8');
+ let st=1,mad=0,cheer=.3;const eye=V(1e6,0,0),m4=new T.Matrix4(),q4=new T.Quaternion(),e4=new T.Euler(),p4=V(),s4=V(),place=(I,i,x,y,z,rx,ry,k=1)=>I.setMatrixAt(i,m4.compose(p4.set(x,y,z),q4.setFromEuler(e4.set(rx,ry,0)),s4.setScalar(k)));
+ const mood=k=>{hemi.intensity=h0*(1-.3*k);hemi.color.copy(hA).lerp(hB,k);sun.intensity=s0*(1-.45*k);scene.fog?.color.copy(fogA).lerp(fogB,k);pop.visible=k>.02};
+ K.uM.value=0;mood(0);syr2.visible=false;
+ return{deep:()=>({y:FLOOR+.5,color:'#ff9ac8',glow:0}),stageText:{2:'BELTS IN REVERSE!',3:'SUGAR OVERLOAD!'},
+  hazard(h){if(h.id.startsWith('belt'))return{obj:new T.Group()};const m=makeHazard(h),u=m.update;m.update=(h,dt,t)=>{if((h.p.x-eye.x)**2+(h.p.z-eye.z)**2>19000){m.obj.visible=false;return}u?.(h,dt,t)};return m},
+  stage(n){st=n;setBelts(n);syr2.visible=n>1;if(n==1){mad=0;mood(0);plug.visible=true}if(n>1)cheer=1},
+  event(){cheer=.7},
+  update(dt,t,p){if(p){cull(p);thin(p);eye.copy(p)}K.uT.value=t;topper.rotation.y=t*(.16+.5*mad);swirlR.forEach((q,i)=>q.rotation.z=t*(i%2?-.4:.4));flames.forEach(([x,y,z],i)=>place(topper.fl,i,x,y+.2*Math.sin(t*11+i),z,.1*Math.sin(t*9+i),t*3,.9+.18*Math.sin(t*14+i*2)+.7*mad));topper.fl.instanceMatrix.needsUpdate=true;const m=K.uM.value=(K.uM.value+dt*(1+mad))%3600;cheer+=(.22+.3*mad-cheer)*Math.min(1,dt*.3);K.uCheer.value=cheer;
+   const want=st>2?1:0;if(mad!=want){mad=Math.min(want,mad+dt*.8);mood(mad)}plug.visible=st<2;
+   const flow=st==2?-1:1;beltM.forEach((b,i)=>{const fwd=(i==0)==(flow>0);b.map.offset.y=(t*(fwd?-1.6:1.6))%1});mats.belt.map.offset.y=-(m*.35)%1;
+   balls.forEach(([r,h,a,sp,fly,o],i)=>{const q=fly?Math.abs(Math.sin(m*1.3+o)):0,b=a+m*.22*sp,k=r*(1-.5*q);place(ballI,i,GUM[0]+Math.sin(b)*k,FLOOR+34+h*(1-q)+q*9,GUM[1]+Math.cos(b)*k,m,o)});ballI.instanceMatrix.needsUpdate=true;
+   movers.forEach(([a,b],i)=>{const u=(m*.5*flow%1+1)%1;place(candyI,i,a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u,a.z+(b.z-a.z)*u,0,i*1.3,1.35)});candyI.instanceMatrix.needsUpdate=true;
+   arms.forEach(([x,y,z,h,q],i)=>place(armI,i,x,y,z,m*1.15*q+i,h));armI.instanceMatrix.needsUpdate=true;
+   bub.forEach(([x,y,z,r,sp,o],i)=>{const u=(m*sp+o)%1,k=u<.82?Math.sin(u/.82*H90):0;place(bubI,i,x,y+k*r*.35,z,0,0,Math.max(.001,k*r))});bubI.instanceMatrix.needsUpdate=true;
+   spr.forEach(([x,z,o],i)=>{const u=(m*.9+o)%1;place(sprI,i,SILO[0]+x,FLOOR+3.6-u*u*3,SILO[1]+z,i+u*5,i,1.4)});sprI.instanceMatrix.needsUpdate=true;
+   // press heads stamp: slow lift, fast drop
+   heads.forEach(([pos,ry,o],i)=>{const g=headM[i],u=((m*.5+o)%1+1)%1,d=u<.62?0:u<.7?(u-.62)/.08:u<.8?1:1-(u-.8)/.2;g.position.y=pos.y+9.4-d*7.4;g.visible=!p||(pos.x-p.x)**2+(pos.z-p.z)**2<12000});
+   if(mad>.02){const k=(t*2.6|0)%3;party.color.set(['#ff3a9a','#38f0c0','#ffd040'][k]);party.intensity=320*mad;party.position.set((p?.x||0)+Math.sin(t*2)*16,(p?.y||0)+16,(p?.z||0)+Math.cos(t*1.7)*16)}else party.intensity=0}};
+}
+
+export default {id:'candy',rev:3,name:'Sugar Rush Works',blurb:'Mind the machines. They have had a lot of sugar.',difficulty:2,color:'#4fd0b4',accent:'#ff6fae',seed:113,laps:3,points:POINTS,width:W,wall:WALL,widths:WIDTHS,edges:EDGES,holes:HOLES.map(([from,to])=>({from,to})),tidied:true,offroad:'pavement',branches:BRANCHES,hazards:HAZARDS,
+ pads:[{s:62,lat:0},{s:262,lat:-4},{s:660,lat:4},{s:880,lat:0},{s:1190,lat:-3},{s:1370,lat:-3},{s:1526,lat:0},{s:1690,lat:0},{s:1700+D,lat:0},{s:2100+D,lat:-4.6},{s:395,lat:0},{s:545,lat:0},{s:1545+D,lat:0},{s:1800+D,lat:0},{road:VAT,s:215,lat:0,from:3}],
+ items:[{s:90},{s:250},{s:460},{s:145,road:VAT,n:3},{s:720},{s:940},{s:1110},{s:1290},{s:1470},{s:1710},{s:1500+D},{s:190,road:WRAP,n:4},{s:1720+D},{s:1900+D},{s:2080+D},{s:2260+D}],
+ ramps:[{s:HOLES[0][0]-2,power:8,glide:true},{s:2140+D,power:7}],
+ toast:[{s:98,lat:0,n:9,gap:4},{s:300,lat:-4,n:6,gap:4},{s:90,lat:0,n:12,gap:8,road:VAT},{s:560,lat:4,n:7,gap:4},{s:800,lat:-4,n:8,gap:4},{s:1040,lat:-3,n:7,gap:5},{s:1220,lat:3,n:8,gap:5},{s:1410,lat:-3,n:8,gap:5},{s:1520+D,lat:4,n:7,gap:4},{s:60,lat:0,n:8,gap:5,road:WRAP},{s:1780+D,lat:-4,n:6,gap:4},{s:1960+D,lat:4,n:8,gap:4},{s:2200+D,lat:-4,n:7,gap:4},{s:30,lat:0,n:10,gap:18,road:HPIPE}],
+ sky:{top:'#6cb4e8',mid:'#a8d4f4',hor:'#ffd6e0',sun:'#fff0d0',sunI:1.1,dir:[.45,.62,.5],sunR:.9985,cloud:.9,cloudC:'#fff6f8',cloudS:'#e8b8d8'},fog:{color:'#e8d0e4',density:.0013},hemi:{sky:'#f2f0ff',ground:'#c89ab8',intensity:1.35},sun:{dir:[.45,.8,.42],color:'#fff0d8',intensity:2.9},
+ post:{bloom:[.24,.4,1.3],shaft:0,exp:.95,grade:[1.01,1,1.01],env:.45},build};

@@ -1,0 +1,27 @@
+// HARD HAT HEIGHTS course: corners (x, z, radius); start line at z=0 heading north (-z) through the site gate.
+import {lay} from './mapkit.js';
+// the skyscraper: the road weaves through it three times, side by side, two floors higher each time, then out along the arm of the crane
+export const TOWER={x0:334,x1:546,z0:-112,z1:22,floors:[10,23,36],lanes:[380,440,500]},MAST=[500,100],PIT=-11;
+export const CORNERS=[[0,-190,38],[100,-190,34],[100,-345,42],[300,-345,42],[300,-215,36],[380,-215,36],
+ [380,72,30],[440,72,30],[440,-166,30],[500,-166,30],[500,410,42],[230,410,36],[230,275,34],[110,275,34],[110,380,34],[-60,380,36],[-60,204,29.5],[0,204,29.5]];
+export const START=[0,0];
+const flat=[];{let q=lay(CORNERS,START,[[0,0],[9999,0]]),s=0;q.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-q[i-1][0],p[2]-q[i-1][2]);flat.push([p[0],p[2],s])})}
+export const sAt=(x,z,s0=0)=>{let b=1e9,r=0;for(const q of flat)if(q[2]>=s0){const d=Math.hypot(q[0]-x,q[1]-z);if(d<b-.01){b=d;r=q[2]}}return r};
+const {z0,z1,floors:F}=TOWER,M={dip:sAt(100,-226),pit:sAt(140,-345),up:sAt(280,-345)};
+M.in1=sAt(380,z0,M.up);M.out1=sAt(380,z1,M.in1);M.in2=sAt(440,z1,M.out1);M.out2=sAt(440,z0,M.in2);M.in3=sAt(500,z0,M.out2);M.out3=sAt(500,z1,M.in3);
+M.leap=sAt(500,152,M.out3);M.land=sAt(500,314,M.leap);M.gap0=sAt(400,410,M.land);M.gap1=sAt(356,410,M.land);M.ruin=sAt(230,366,M.gap1);M.ruin2=sAt(110,350,M.ruin);M.yard=sAt(60,380,M.ruin2);M.home=sAt(0,166,M.yard);
+export const MARKS=M;
+const HEIGHT=[[0,0],[M.dip,0],[M.pit-10,PIT],[M.up,PIT],[M.in1-14,F[0]],[M.out1+8,F[0]],[M.in2-10,F[1]],[M.out2+8,F[1]],[M.in3-10,F[2]],[M.out3+6,F[2]],[M.leap-20,F[2]+2],[M.leap,F[2]+2],[M.land,5],[M.land+30,5],[M.gap0-30,6],[M.gap0,7.4],[M.gap1,5],[M.gap1+20,4.6],[M.ruin-14,.5],[M.ruin,0],[9999,0]];
+export const POINTS=lay(CORNERS,START,HEIGHT),HOLES=[[M.leap,M.land],[M.gap0,M.gap1]];
+export const WIDTHS=[[0,12.5],[80,11.5],[M.dip-60,10],[M.dip,10.5],[M.pit,11],[M.up,10],[M.in1-40,10],[M.in1,11],[M.out1,10],[M.in2,11],[M.out2,10],[M.in3,11],[M.out3,10],[M.leap-20,10.5],[M.leap,12],[M.land,13],[M.land+70,11],[M.gap0,11.5],[M.gap1,12.5],[M.gap1+60,10],[M.ruin,10.5],[M.ruin2,10],[M.yard,10],[M.yard+150,10],[M.home,11],[M.home+90,12.5]];
+export const EDGES=[{from:M.out3+44,to:M.leap,side:1},{from:M.out3+44,to:M.leap,side:-1},{from:M.gap0-36,to:M.gap0,side:1},{from:M.gap0-36,to:M.gap0,side:-1}];
+export const PIPE=1,RUIN=2,LOO=3;
+const yAt=(x,z)=>{let b=1e9,y=0;for(const q of POINTS){if(q[1]>9)continue;const d=(q[0]-x)**2+(q[2]-z)**2;if(d<b){b=d;y=q[1]}}return y};
+const ramp=P=>{const a=yAt(...P[0]),z=yAt(...P.at(-1)),n=P.length-1;return P.map(([x,y],i)=>[x,a+(z-a)*i/n,y])};
+export const BRANCHES=[
+ // a row of giant concrete pipes across the bottom of the dig
+ {id:'pipe',name:'The Big Pipe',hidden:false,lure:.5,width:7,wall:8.4,points:ramp([[100,-240],[100,-262],[108,-284],[126,-298],[148,-296],[166,-281],[182,-264],[204,-257],[226,-264],[242,-281],[258,-299],[278,-303],[293,-290],[300,-268],[300,-248]]).map((p,i,A)=>{const u=Math.min(1,Math.min(i,A.length-1-i)/4);return[p[0],p[1]+(PIT-1-p[1])*u*u*(3-2*u),p[2]]})},
+ // straight through the old bakery once the wrecking ball has been. On the last lap the rest of it comes down
+ {id:'ruin',name:'The Old Bakery',hidden:false,lure:.6,width:7,wall:8.8,shut:[1,3],grace:6,crumble:14,points:ramp([[230,380],[230,364],[226,344],[214,328],[196,321],[178,328],[164,341],[146,341],[130,326],[114,322],[110,340],[110,356]])},
+ // Hidden route: somebody left the door of the last blue cabin open. From lap 2
+ {id:'loo',name:'Occupied',points:ramp([[46,380],[24,378],[0,368],[-18,350],[-32,328],[-46,306],[-57,284],[-60,262]]),width:4.6,wall:5.8,from:2}];

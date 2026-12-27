@@ -1,0 +1,8 @@
+// The sculpting kit for everything that is NOT a racer or a beast. Those two turn their faces outward later on; here it is done straight away,
+// so a shape can be used with any ordinary material without showing its inside.
+import * as Q from './racers/sculpt.js';
+const out=g=>{const p=g.attributes.position.array,I=g.index?.array,n=I?I.length:p.length/3;let v=0;for(let i=0;i<n;i+=3){const a=(I?I[i]:i)*3,b=(I?I[i+1]:i+1)*3,c=(I?I[i+2]:i+2)*3;v+=p[a]*(p[b+1]*p[c+2]-p[b+2]*p[c+1])-p[a+1]*(p[b]*p[c+2]-p[b+2]*p[c])+p[a+2]*(p[b]*p[c+1]-p[b+1]*p[c])}
+ if(v<0){if(I)for(let i=0;i<n;i+=3){const t=I[i+1];I[i+1]=I[i+2];I[i+2]=t}else for(const A of Object.values(g.attributes)){const k=A.itemSize,q=A.array;for(let i=0;i<n;i+=3)for(let j=0;j<k;j++){const x=(i+1)*k+j,y=(i+2)*k+j,t=q[x];q[x]=q[y];q[y]=t}}}
+ g.computeVertexNormals();if(!g.attributes.uv){const m=g.attributes.position.count,P=g.attributes.position.constructor;g.setAttribute('uv',new P(new Float32Array(m*2),2))}return g};
+const w=f=>(...a)=>out(f(...a));
+export const blob=w(Q.blob),lathe=w(Q.lathe),tube=w(Q.tube),bev=w(Q.bev),cone=w(Q.cone),cyl=w(Q.cyl),hull=w(Q.hull),ext=w(Q.ext),torus=Q.torus;

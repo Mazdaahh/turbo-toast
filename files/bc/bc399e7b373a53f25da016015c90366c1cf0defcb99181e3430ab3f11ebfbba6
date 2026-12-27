@@ -1,0 +1,109 @@
+// RAPTOR: a hatchling who found a helmet three sizes too big. Tiny arms, huge wheel, tail out of the back of a bone-framed eggshell buggy.
+import {M,hull,lathe,tube,blob,torus,leaf,cyl,cone,bev,ext,box} from './sculpt.js';
+import {px,oval,curve,ring,line,num,eye,FACE} from './paint.js';
+import {both,wheels,steering,arms,talons,mitt,cockpit,light,lamp} from './kit.js';
+import {Spring} from './rig.js';import {tricorn,emblem,shell,earring} from './pirate.js';
+const PAL={SKIN:'#8ed62c',DARK:'#4c9a1c',STR:'#ff7420',BELLY:'#fff0b8',HELM:'#2f6bff',TRIM:'#ffffff',BIB:'#fff8ec',CLAW:'#4a3324',IRIS:'#ff9a1a',CREST:'#ff7420',JAW:'#c9ea6a'};
+const KPAL={EGG:'#ffd694',SPOT:'#1fb0b4',BONE:'#fff2d8',LEAF:'#17a06a',RIM:'#ff7420',CUP:'#24b8b0',TYRE:'#33241f',WOOD:'#a8683a',YOLK:'#ffb81e'};
+const pal=o=>({...PAL,...o.s?.pal});
+export const info={id:'raptor',name:'Scramble',tag:'Shell Shocker',color:'#8ed62c',accent:'#ff7420',stats:{speed:3,accel:5,handling:3,weight:2},bio:'Hatched on a Tuesday. Ate the driving test. Passed anyway.'};
+export const driver={id:'raptor',boostFace:FACE.happy,standH:.5,
+ rig:{neck:[.36,-.02],shoulder:[.19,.25,-.13],armLen:.155,sw:[.25,-.45],swR:.25,headTop:1.3,pole:[.9,-.6,.3]},
+  legs:o=>{const P=pal(o),sk=(c,q)=>o.skin=='mecha'?M.chrome(c,{r:.34,m:.6,k:.5,...q}):M.soft(c,q);return{mat:sk('',{k:1,ao:.1,c:(x,y,z,nx,ny,nz,i)=>i==3||i==5?P.STR:P.SKIN}),shin:sk(P.SKIN,{ao:.1}),w:.17,th:[.15,.165,.15,.115,.09],sh:[.095,.085,.06,.05],knee:[.095,sk(P.SKIN,{ao:0})],ankle:[.18,.12],foot:talons(sk(P.SKIN,{ao:0}),M.matte(P.CLAW,{ao:0}),{r:.043,len:.15,up:.18,back:.12,heel:0,top:.056})}},
+ driver(b,o){const P=pal(o),{SKIN,DARK,STR,BELLY,HELM,TRIM,BIB,CLAW,IRIS,CREST}=P,sk=o.skin,mecha=sk=='mecha',bones=sk=='fossil',skinM=(c,q)=>mecha?M.chrome(c,{r:.34,m:.6,k:.5,...q}):M.soft(c,q);
+  const ink=bones?'#120c20':'#2a1a14',face=b.faces(48,32,(g,f)=>{for(const q of[-1,1]){const x=24+q*10;eye(g,q,x,16,f,{rx:7,ry:9,white:mecha?'#0c1830':bones?'#1a1030':'#fffdf2',iris:IRIS,ink:mecha?'#041020':ink,lid:SKIN,rim:ink,shine:'#ffffff'});
+    if(f==0||f==6||f==7){px(g,DARK,x-6,3,12,2)}if(f==1||f==9&&q<0||f==4)px(g,DARK,x-6,5,12,2);if(f==5)px(g,DARK,x-5,0,10,2)}});
+  // torso: pear shaped, pale belly, stripes on the back
+  const rib=bones&&b.decal(28,28,g=>{px(g,BELLY,13,0,3,28);for(let i=0;i<5;i++)curve(g,BELLY,14,4+i*5,24-i*2,3,2)});
+  b.part(lathe([[.1,-.12],[.23,-.08],[.28,.04],[.25,.2],[.17,.36],[.13,.44]],14),skinM(SKIN,{k:1,c:(x,y,z,nx,ny,nz)=>nz<-.45&&!bones?BELLY:nz>.3&&(y*9+40|0)%2?STR:SKIN,...(bones?{c:SKIN,d:[{r:rib,side:'z-',c:[0,.16],s:[.42,.42]},{r:rib,side:'z+',c:[0,.16],s:[.42,.42]}]}:{})}),'torso',[0,0,.02]);
+  // tiny arms with three claws
+  arms(b,{r:[.06,.052,.045],n:6,seg:6,mat:skinM(SKIN,{ao:0}),hand:(q,p,bn)=>{b.part(blob(.066,.07,.066,8,5),skinM(SKIN,{ao:0}),bn,p);for(let i=0;i<3;i++)b.part(cone(.02,.075,4),M.matte(CLAW,{ao:0}),bn,[p[0]+(i-1)*.036,p[1]-.045,p[2]-.02],[Math.PI-.25,0,(i-1)*.35])}});
+  if(!mecha&&!bones&&sk!='cave'){ // breakfast bib, tied at the back
+   const egg=b.decal(28,24,g=>{px(g,BIB,0,0,28,24);for(let x=0;x<28;x+=2)px(g,STR,x,22,1,2);oval(g,'#ffffff',14,11,9.5,7);oval(g,'#ffffff',8,13,5,4);ring(g,'#e2d6c4',14,11,9.5,1);oval(g,'#ffb81e',15,11,4,4);px(g,'#fff2a0',13,9,2,2)});
+   b.part(ext([[-.17,.14],[.17,.14],[.19,-.06],[.1,-.17],[-.1,-.17],[-.19,-.06]],.03,.008),M.soft(BIB,{k:.3,ao:0,d:{r:egg,side:'z-',c:[0,-.01],s:[.38,.32]}}),'torso',[0,.17,-.235],[-.2,0,0]);
+   b.part(torus(.15,.035,5,12).rotateX(1.57),M.soft(BIB,{ao:0}),'torso',[0,.35,0],[.12,0,0]);both(q=>b.part(blob(.08,.045,.035,6,4),M.soft(BIB,{ao:0}),'torso',[q*.075,.35,.19],[0,q*.5,q*.4]))}
+  if(sk=='cave'){const sp=b.decal(32,28,g=>{px(g,'#e8963a',0,0,32,28);for(const[x,y]of[[5,5],[14,3],[24,6],[9,13],[19,12],[28,15],[4,21],[14,21],[24,22]]){ring(g,'#5a2c14',x,y,3,1.4);px(g,'#b8601c',x-1,y-1,2,2)}});
+   b.part(lathe([[.3,-.08],[.305,.05],[.275,.2],[.2,.33]],12),M.soft('#e8963a',{k:.7,d:['z-','z+'].map(side=>({r:sp,side,c:[0,.12],s:[.62,.46]}))}),'torso',[0,0,.02]);b.part(tube([[-.2,.26,-.12],[-.12,.38,0],[-.14,.3,.16]],.045,5,6),M.soft('#e8963a'),'torso');for(let i=0;i<5;i++)b.part(cone(.03,.07,4),M.matte('#fff6e0',{ao:0}),'torso',[-.13+i*.065,.27-Math.abs(i-2)*-.016,-.19],[2.9,0,0])}
+  if(mecha){b.part(cyl(.1,.1,.05,12).rotateX(1.57),M.glow(IRIS,.9,{ch:3}),'torso',[0,.16,-.25]);b.part(torus(.11,.025,5,12),M.chrome('#c8d2e4'),'torso',[0,.16,-.25]);b.part(bev(.26,.24,.12,.03),M.chrome('#7a86a4'),'torso',[0,.16,.25]);both(q=>b.part(cyl(.05,.06,.04,8).rotateX(1.57),M.glow(IRIS,1,{ch:3}),'torso',[q*.07,.12,.32]))}
+  // head
+  b.at(0,.7,-.05,()=>{
+   b.part(tube([[0,-.36,.04],[0,-.2,.02]],[.13,.17],2,9,{lin:true}),skinM(SKIN),'head');
+   b.part(blob(.345,.31,.33,18,12,(v,d)=>{if(d.y<0)v.x*=1+.08*-d.y;if(d.z<-.3)v.z*=.96}),skinM(SKIN,{ao:.15,d:{r:face,side:'z-',c:[0,.05],s:[.62,.42],ch:1,min:.1}}),'head');
+   // long goofy snout, wider at the end, always slightly open
+   b.part(hull([[-.16,-.12,.2,.1],[-.3,-.125,.215,.12],[-.46,-.12,.2,.115],[-.58,-.115,.17,.09],[-.63,-.12,.1,.05]].map(s=>[...s,2.4]),14),skinM(SKIN,{k:1.2,ao:.1,c:(x,y,z,nx,ny)=>ny>.72&&Math.abs(x)<.08?DARK:SKIN}),'head');
+   both(q=>{b.part(blob(.05,.035,.05,7,5),skinM(SKIN,{ao:0}),'head',[q*.085,-.035,-.56]);b.part(box(.03,.02,.02),M.matte(ink,{ao:0}),'head',[q*.09,-.025,-.605],[0,0,q*.4])});
+   b.bone('raptor_jaw','head',0,-.2,-.2);b.part(hull([[-.2,-.225,.17,.055],[-.38,-.235,.175,.06],[-.52,-.23,.15,.05],[-.575,-.22,.09,.03]].map(s=>[...s,2.4]),12),skinM(P.JAW||(bones||mecha?SKIN:BELLY),{k:1.2,ao:0}),'raptor_jaw');
+   b.part(blob(.1,.03,.17,8,5),M.soft('#ff5f86',{ao:0}),'raptor_jaw',[0,-.18,-.38]);
+   both(q=>{b.part(cone(.032,-.075,4),M.matte('#ffffff',{ao:0}),'head',[q*.055,-.195,-.585],[0,.78,0]);for(let i=0;i<3;i++)b.part(cone(.022,-.05,4),M.matte('#ffffff',{ao:0}),'head',[q*(.165-.005*i),-.19,-.5+i*.09],[0,.78,0])});
+   if(!bones&&!mecha)both(q=>b.part(blob(.05,.035,.02,7,4),M.soft('#ff9d6a',{ao:0}),'head',[q*.27,-.08,-.215],[0,q*.7,0]));
+   /* helmet: on its own springy bone, forever slipping */
+   b.bone('raptor_helm','head',0,.1,.02);
+   const cut=(d)=>.13-.3*Math.min(1,Math.max(0,d.z*.75+.42)),n3=b.decal(32,28,g=>{if(bones){oval(g,'#120c20',9,12,5.5,6);oval(g,'#120c20',23,12,5.5,6);px(g,'#120c20',15,19,3,4)}else{oval(g,'#fffdf2',16,14,13);num(g,sk=='berry'?'2':'3',11,7,2,HELM)}});
+   if(sk=='cave'){ // hollowed coconut with a bone through it
+    b.part(blob(.41,.39,.43,16,10,(v,d)=>{v.y=Math.max(v.y,cut(d))}),M.matte(HELM,{c:(x,y,z,nx,ny,nz,i,k)=>(i*3+k*5)%7<2?'#7a4a26':HELM}),'raptor_helm',[0,.05,.03],[-.12,0,.05]);b.part(tube([[-.5,.4,.06],[.5,.36,.06]],.045,2,7,{lin:true}),M.soft('#fff0d2'),'raptor_helm');both(q=>[-1,1].forEach(w=>b.part(blob(.075,.075,.07,7,5),M.soft('#fff0d2'),'raptor_helm',[q*.52,.38-q*.02+w*.05,.06])));for(let i=0;i<5;i++)b.part(cone(.03,.16,4),M.matte(DARK,{ao:0}),'raptor_helm',[(i-2)*.05,.43,.05],[(i%2-.5)*.5,0,-(i-2)*.32])}
+   else if(sk=='pirate'){// lookout: the captain's spare hat, four sizes up, and a spyglass that never leaves the eye
+    tricorn(b,{bone:'raptor_helm',at:[0,.2,.03],rot:[-.03,0,.06],r:.4,h:.3,out:.5,hat:HELM,art:emblem(b),plume:'#ff5a3a'});
+    const br=M.chrome('#ffc43a',{m:.6,ao:0});b.part(lathe([[.075,0],[.085,.02],[.08,.15],[.062,.15],[.062,.29],[.05,.29],[.05,.41],[.062,.43],[.055,.45],[0,.45]],10).rotateX(-1.57),M.chrome('',{m:.5,ao:0,k:.5,c:(x,y,z,nx,ny,nz,i)=>i==2||i==4?'#8a4a24':'#ffc43a'}),'head',[.135,.05,-.27],[.12,-.12,0]);b.part(cyl(.05,.05,.012,9).rotateX(1.57),M.gloss('#8af0ff',{e:.5,ao:0}),'head',[.19,.105,-.715],[.12,-.12,0]);earring(b,[-.34,-.1,.02],.05)}
+   else{const hm=mecha?M.chrome:M.gloss;b.part(blob(.43,.42,.46,20,12,(v,d)=>{v.y=Math.max(v.y,cut(d))}),hm(HELM,{r:mecha?.28:.22,k:.8,ao:.1,c:(x,y,z,nx,ny,nz,i,k)=>!bones&&(k==9||k==10)&&ny>0?TRIM:HELM,d:bones?{r:n3,side:'z+',c:[0,.15],s:[.52,.45],min:0}:{r:n3,side:'z+',c:[0,.13],s:[.42,.37],min:.1}}),'raptor_helm',[0,.05,.03],[-.1,0,.05]);
+    const rim=[];for(let i=0;i<=16;i++){const a=i/16*6.283,y=cut({z:Math.cos(a)*.95}),q=Math.sqrt(1-(y/.42)**2);rim.push([Math.sin(a)*.43*q,y,Math.cos(a)*.46*q])}b.part(tube(rim,.032,20,5,{up:[0,1,0]}),M.paint(TRIM,{ao:0,k:.9}),'raptor_helm',[0,.05,.03],[-.1,0,.05]);
+    // turned-up peak and ear cups
+    b.part(ext([[-.3,0],[-.22,.13],[0,.18],[.22,.13],[.3,0],[0,.03]],.03,.008),M.gloss(mecha?IRIS:CREST,{k:.4,ao:0,e:mecha?.8:0}),'raptor_helm',[0,.2,-.36],[-1.05,0,0]);
+    both(q=>{b.part(cyl(.1,.1,.06,10).rotateZ(1.57),M.paint(TRIM,{ao:0}),'raptor_helm',[q*.415,.03,.08]);b.part(cyl(.055,.055,.09,8).rotateZ(1.57),mecha?M.glow(IRIS,.8,{ch:3}):M.paint(CREST,{ao:0}),'raptor_helm',[q*.415,.03,.08])});
+    // crest spikes through drilled holes
+    for(const[y,z,s,a]of[[.43,-.14,.8,-.25],[.475,.06,1.05,.2],[.4,.27,1,.75]])b.part(cone(.075*s,.2*s,4),M.soft(bones?BELLY:CREST,{k:0,ao:0,e:mecha?.5:0}),'raptor_helm',[0,y,z],[a,0,0],[.55,1,1.25])}
+   b.part(tube([[-.33,-.02,.0],[-.25,-.27,-.06],[0,-.345,-.1],[.25,-.27,-.06],[.33,-.02,.0]],.024,8,5,{flat:.7}),M.dark('#3a2a2a',{ao:0}),'head');
+   b.meta.chains.push({bones:['raptor_helm'],w:13,zeta:.17,gy:-.2,gz:.16,gx:-.17,gh:.3,wind:.03,sway:[.015,2]})});
+  // the tail does most of the steering
+  const pts=o.stand?[[0,.05,.03],[0,-.01,.42],[.03,.05,.74],[.1,.2,1.0],[.2,.46,1.17],[.2,.8,1.2]]:[[0,.25,.1],[.02,.36,.33],[.07,.43,.54],[.15,.62,.66],[.24,.84,.7],[.25,1.06,.66]],bs=pts.slice(0,5).map((p,i)=>b.bone('raptor_tail'+i,i?'raptor_tail'+(i-1):'torso',...p));
+  b.part(tube(pts,o.stand?[.15,.225,.18,.145,.115,.08,.015]:[.1,.115,.12,.11,.095,.07,.015],15,10,{up:[1,0,0]}),skinM(SKIN,{k:1,ao:0,c:(x,y,z,nx,ny,nz,i,k)=>bones?(i%2&&ny>-.3?BELLY:SKIN):ny<-.35&&z<1.0?BELLY:i%3==1&&(ny>.05||z>1.1)?STR:SKIN}),b.chain(bs));
+  if(mecha)b.part(blob(.07,.07,.07,8,6),M.glow(IRIS,1.1,{ch:3}),'raptor_tail4',pts[5]);
+  b.meta.chains.push({bones:bs,w:9.5,zeta:.26,gx:-.2,gy:-.2,gz:.16,gh:0,wind:-.02,sway:[.13,2.3],flap:[.04,8,1]});
+  // three-toed feet, only seen on boards
+  },
+ init(r){r.x.jaw=new Spring(22,.35)},
+ event(r,n){if(n=='boost'||n=='taunt'||n=='win')r.x.jaw.v-=9;if(n=='land'||n=='bump')r.x.jaw.v-=5},
+ tick(r,dt,s,t){const f=r.f,pant=r.mood=='menu'||r.mood=='grid'?Math.max(0,Math.sin(t*9))*.06:0;r.b.raptor_jaw.rotation.x=Math.max(-.75,Math.min(.04,r.x.jaw.step(dt,f==FACE.happy?-.42:f==FACE.surprised?-.55:f==FACE.hurt?-.3-.2*Math.sin(t*19):f==FACE.sad?-.05:f==FACE.angry?-.12:-.07-pant)))},
+ // menu: chases own tail, roars, helmet falls over eyes and gets pushed back
+ idle(r,P,t){const u=t%9;if(u>1.6&&u<3.6){const k=Math.sin((u-1.6)*1.57);P.hy=1.25*k;P.twist=.5*k;P.hp=-.12;P.face=FACE.surprised;P.lean=-.12*k}
+  else if(u>4.8&&u<6.8){const k=Math.min(1,(u-4.8)*4,(6.8-u)*4);P.hp=.38*k+Math.sin(t*34)*.03*k;P.pitch=-.12*k;P.lift=.07*k;r.reach(0,k,.95,.75+Math.sin(t*26)*.15,.35);r.reach(1,k,.95,.75-Math.sin(t*26)*.15,.35);P.face=FACE.happy;r.sp.sq.v+=Math.sin(t*30)*.12}
+  else if(u>7.4&&u<8.7){P.hp=-.2+Math.sin(t*16)*.1;P.hr=Math.sin(t*16)*.12;P.face=FACE.blink}},
+ taunt(r,P,u,k){P.twist+=.6*k;P.hy+=1.35*k;P.hp+=.22*k;const f=Math.sin(u*44)*.3;r.reach(0,k,.95,.7+f,.3);r.reach(1,k,.95,.7-f,.3);P.lift+=.08*k},
+ win(r,P,t,f){const w=Math.sin(t*22)*.3;P.hp=.24+Math.sin(f)*.1;r.reach(0,1,.85,.95+w,.3);r.reach(1,1,.85,.95-w,.3)}
+};
+/* ---- eggshell and bone buggy ---- */
+const bone3=(b,a,c,r,mat,bn='chassis',ends=1)=>{b.part(tube([a,c],[r,r*.8,r],2,7,{lin:true,up:[0,1,.01]}),mat,bn);const dx=c[0]-a[0],dy=c[1]-a[1],dz=c[2]-a[2],l=Math.hypot(dx,dy,dz),ux=Math.abs(dx)>Math.abs(dz);if(ends)for(const e of[a,c])for(const w of[-1,1])b.part(blob(r*1.45,r*1.45,r*1.45,7,5),mat,bn,[e[0]+(ux?0:w*r),e[1]+(ux?w*r:0),e[2]])};
+export const vehicle={id:'raptor_kart',kind:'kart',blurb:'Free range. Slightly cracked. Bones included.',stats:{speed:0,accel:1,handling:-1,offroad:0},
+ seat:[0,.73,.14],wheels:[{x:.75,z:-1.0,r:.32,w:.27},{x:.81,z:.8,r:.41,w:.38}],exh:[.42,.5,1.5],engine:{f:34,a:.01},
+ vehicle(b,o){const P={...KPAL,...o.tint},{EGG,SPOT,BONE,LEAF,RIM,CUP,TYRE,WOOD,YOLK}=P,bm=P.metal?M.chrome(BONE,{r:.3,m:.65}):M.soft(BONE,{k:.9});
+  const sp=b.decal(48,28,g=>{for(const[x,y,r]of[[6,8,3.4],[14,18,2.4],[21,6,2],[28,14,4],[38,8,2.6],[42,20,3.2],[8,23,1.6],[33,23,1.8],[19,24,1.4],[46,4,1.4]])oval(g,SPOT,x,y,r,r*1.15)}),paw=b.decal(24,24,g=>{oval(g,RIM,12,12,12);oval(g,EGG,12,12,9);oval(g,RIM,12,15,4,3.4);for(const[x,y]of[[6.5,10],[12,7],[17.5,10]])oval(g,RIM,x,y,1.8,2.6)}),
+   no=b.decal(28,28,g=>{oval(g,YOLK,14,14,13.5);num(g,'3',9,7,2,'#7a3a08')});
+  // the shell: a big egg on its side with the lid knocked off
+  b.part(blob(.56,.36,1.36,18,12,(v,d)=>{v.x*=d.z<0?1-.22*d.z*d.z:1;v.y=Math.min(v.y,.235)}),P.metal?M.chrome(EGG,{r:.35,m:.4,k:.9,d:[{r:sp,side:'x+',c:[0,-.02,.1],s:[1.5,.56]},{r:sp,side:'x-',c:[0,-.02,.1],s:[1.5,.56]}]}):M.gloss(EGG,{r:.42,m:0,k:.9,ao:.25,d:[{r:no,side:'y-front',c:[0,0,-.93],s:[.4,.4]},{r:sp,side:'x+',c:[0,-.02,.1],s:[1.5,.56]},{r:sp,side:'x-',c:[0,-.02,.1],s:[1.5,.56]}]}),'chassis',[0,.5,-.04]);
+  b.part(cyl(1,1,.03,16),M.dark('#3a2418',{ao:0,r:.9}),'chassis',[0,.725,.16],null,[.4,1,.56]);
+  // jagged broken rim
+  for(let i=0;i<22;i++){const a=i/22*6.283,h=[.2,.1,.25,.13][i%4]*(Math.cos(a)<-.8?.55:1)*(Math.cos(a)>.75?.5:1);b.part(ext([[-.09,-.05],[.09,-.05],[.025*(i%2?1:-1),h]],.035),M.gloss(EGG,{r:.42,m:0,k:0,ao:0,c:(x,y,z)=>EGG}),'chassis',[Math.sin(a)*.43,.72,.16+Math.cos(a)*.6],[0,a,0])}
+  // bone axles, bumper and chassis rails
+  const[f,,r]=b.meta.wheels;bone3(b,[-.6,f.r,f.z],[.6,f.r,f.z],.055,bm,'chassis',0);bone3(b,[-.6,r.r,r.z],[.6,r.r,r.z],.06,bm,'chassis',0);bone3(b,[-.62,.3,-1.5],[.62,.3,-1.5],.075,bm);both(q=>b.part(tube([[q*.34,.3,-1.48],[q*.4,.27,-1.1],[q*.48,.24,0],[q*.4,.28,1.2]],.045,7,6),bm));
+  // rib cage over the back; the tail pokes out between the ribs
+  for(const[z,w,h,t]of[[.62,.45,.98,.055],[.88,.41,.93,.05],[1.12,.34,.85,.045]])both(q=>b.part(tube([[q*w*.75,.45,z],[q*(w+.08),.68,z+.02],[q*(w+.02),h-.04,z+.06],[q*.17,h+.06,z+.12]],[t,t,t*.9,t*.35],8,7,{up:[0,0,1]}),bm));
+  // yolk-yellow lamps in egg cups
+  both(q=>{b.part(lathe([[.03,-.12],[.075,-.06],[.13,.02],[.135,.06]],11).rotateX(-1.57),M.paint(CUP,{ao:0}),'chassis',[q*.27,.66,-1.1]);b.part(blob(.108,.108,.06,10,6),M.glow('#ffe08a',.7),'chassis',[q*.27,.66,-1.17]);
+   // jungle leaf mudguards
+   const lf=(w,L,W,y,t,n)=>{const G=leaf(L,W,6,.05,.72).rotateX(-1.57).translate(0,0,L*.5),A=G.attributes.position.array;for(let i=0;i<A.length;i+=3)A[i+1]-=A[i+2]**2*.85+A[i]**2*.9;const nm=b.bone(n,'chassis',q*(w.x-.1),y,w.z);b.part(G,M.soft('',{k:0,ao:0,c:(x,Y,z)=>Math.abs(x-q*(w.x+.02))<.06?(P.VEIN||'#8fe06a'):LEAF}),nm,[q*(w.x+.02),y,w.z],[t,q*-.1,-q*.12]);b.meta.chains.push({bones:[nm],w:17,zeta:.2,gy:.16,gz:.1,gx:.12,gh:0,flap:[.05,17,.6]})};
+   lf(f,.9,.21,f.r+.41,.08,'rv_lf'+q);lf(r,1.12,.27,r.r+.55,.1,'rv_lr'+q);
+   b.part(tube([[q*.42,.42,f.z],[q*.62,.66,f.z]],.025,1,5,{lin:true}),M.matte(WOOD));b.part(tube([[q*.44,.5,r.z],[q*.7,.86,r.z]],.03,1,5,{lin:true}),M.matte(WOOD));
+   // bamboo exhausts
+   b.part(tube([[q*.3,.44,.95],[q*.4,.46,1.2],[q*.42,.5,1.5]],[.06,.07,.075],6,8,{up:[1,0,0]}),M.matte('',{k:.6,ao:0,c:(x,y,z,nx,ny,nz,i)=>i%2?'#d9b45a':'#b8893a'}));b.part(cyl(.055,.055,.02,8).rotateX(1.57),M.glow('#ff8a3a',.7,{ch:3}),'chassis',[q*.422,.5,1.505]);
+   light(b,q*.55,.66,1.16,.09,.08,'#ff2a30',CUP)});
+  // twig nest and a passenger who is not ready yet
+  b.part(torus(.2,.06,5,12).rotateX(1.57),M.matte(WOOD,{k:0,c:(x,y,z,nx,ny,nz,i)=>['#c8924a','#a8683a','#e0b868'][i%3]}),'chassis',[0,.62,1.24],[.25,0,0]);
+  b.bone('rv_egg','chassis',0,.6,1.24);const pe=b.decal(24,20,g=>{px(g,'#241a24',3,6,18,9);for(let i=0;i<5;i++){px(g,'#241a24',4+i*4,4,2,2);px(g,'#241a24',2+i*4,15,2,2)}oval(g,'#fff',8,10,3,3.4);oval(g,'#fff',16,10,3,3.4);px(g,'#241a24',8,9,2,3);px(g,'#241a24',15,9,2,3)});
+  b.part(blob(.155,.2,.155,12,9,(v,d)=>{if(d.y>0){v.x*=1-.16*d.y;v.z*=1-.16*d.y}}),M.gloss(SPOT,{r:.4,m:0,ao:.2,d:{r:pe,side:'z+',c:[0,.01],s:[.27,.23],min:0}}),'rv_egg',[0,.75,1.25],[.12,0,.08]);b.meta.chains.push({bones:['rv_egg'],w:12,zeta:.16,gx:-.35,gy:.25,gz:.3,gh:0,sway:[.07,3.1]});
+  wheels(b,{hub:paw,rim:RIM,cap:YOLK,tyre:TYRE,knob:1});steering(b,{c:BONE,hub:RIM})}
+};
+export const skins=[{id:'classic',name:'Classic',rarity:0},
+ {id:'berry',name:'Berry Burst',rarity:1,pal:{SKIN:'#3a9cf0',DARK:'#1f5cb8',STR:'#ff4fa0',BELLY:'#ffe0ee',HELM:'#ff3f86',JAW:'#ffc4e0',CREST:'#ffd23e',IRIS:'#ff4fa0',BIB:'#e8fbff'},tint:{EGG:'#ffdcea',SPOT:'#ff4fa0',LEAF:'#5a5cf0',VEIN:'#a8c4ff',RIM:'#3a9cf0',CUP:'#ff3f86',YOLK:'#ffd23e'}},
+ {id:'cave',name:'Cave Cub',rarity:2,pal:{SKIN:'#e0a03a',DARK:'#8a4f1c',STR:'#7a3a1c',BELLY:'#ffe6b0',HELM:'#5a341c',JAW:'#f4c878',IRIS:'#3fae5a',CREST:'#fff0d2'},tint:{EGG:'#c9b8a0',SPOT:'#8a7560',LEAF:'#c8641e',VEIN:'#ffb84a',RIM:'#8a5a34',CUP:'#8a7560',TYRE:'#6a6258',YOLK:'#e8963a'}},
+ {id:'fossil',name:'Fossil Fuel',rarity:3,pal:{SKIN:'#33245c',DARK:'#6a4ab0',STR:'#33245c',BELLY:'#f4ecd8',HELM:'#f4ecd8',JAW:'#4a3680',TRIM:'#d8c8a4',IRIS:'#4affc0',CREST:'#f4ecd8',CLAW:'#f4ecd8'},tint:{EGG:'#3d2c6a',SPOT:'#4affc0',BONE:'#fff6e0',LEAF:'#6a3ab8',VEIN:'#4affc0',RIM:'#4affc0',CUP:'#6a3ab8',TYRE:'#1c1430',YOLK:'#4affc0'}},
+ {id:'mecha',name:'Mecha Hatchling',rarity:4,pal:{SKIN:'#a8b8d4',DARK:'#3a4668',STR:'#ff5a1f',BELLY:'#5a688c',HELM:'#e02c34',JAW:'#7a88a8',TRIM:'#ffd23e',IRIS:'#38f0ff',CREST:'#38f0ff',CLAW:'#ffd23e'},tint:{metal:1,EGG:'#d8e0f0',SPOT:'#e02c34',BONE:'#aab6cc',LEAF:'#e02c34',VEIN:'#ffd23e',RIM:'#ffd23e',CUP:'#3a4668',TYRE:'#1c2030',WOOD:'#3a4668',YOLK:'#38f0ff'}},
+ {id:'pirate',name:"Crow's Nestling",rarity:3,pal:{HELM:'#22387a',STR:'#e0283a',BIB:'#fff6e4',CREST:'#ffc43a',IRIS:'#ffb42a'},tint:{EGG:'#c88a4a',SPOT:'#6a3a1c',LEAF:'#fff2dc',VEIN:'#e0283a',RIM:'#e0283a',CUP:'#ffc43a',YOLK:'#ffc43a',WOOD:'#6a3a1c'}}];

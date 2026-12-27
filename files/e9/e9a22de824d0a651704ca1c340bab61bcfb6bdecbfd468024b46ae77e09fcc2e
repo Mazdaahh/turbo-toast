@@ -1,0 +1,30 @@
+// BUBBLE REEF layout. The road is a polygon with rounded corners: edit a corner (x, z, radius) and the lap follows.
+// The start line is at z=62 on the coral boulevard, heading north (-z) towards the stone turtle.
+import {table} from './dino_layout.js';export {table};
+export const CORNERS=[ // x, z, bend radius
+ [-160,-60,30],[-94,-74,27],[-88,-144,28],[-16,-156,29],[0,-90,31],          // boulevard end, coral-garden S-chain
+ [142,-86,28],[152,-190,30],[226,-190,32],[232,20,33],             // dome straight, kelp forest, clam gallery
+ [128,34,29],[126,96,28],[212,100,32],                               // down to the trench rim
+ [212,326,42],[38,326,42],                                          // the bubble jump, the far shore
+ [14,40,28],                                                        // home over the stone arch, vents climb
+ [-60,48,29],[-66,248,36],[-160,248,38]];                           // bright reef, the long home bend
+const START=[-160,62];
+// road height by distance (metres along the lap)
+const HEIGHT=[[0,6],[110,6],[190,8],[280,9.5],[388,6],[500,6],[640,8],[760,11],[830,11],[960,7],[1060,9],[1150,10],[1250,6],[1500,4],[1600,5],[1700,9],[1820,9],[1900,4],[1960,6],[2600,6]];
+function lay(step=7){const n=CORNERS.length,P=[[...START]];let from=START;const line=(a,b)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1]),k=Math.max(1,Math.round(L/step));for(let i=1;i<=k;i++)P.push([a[0]+(b[0]-a[0])*i/k,a[1]+(b[1]-a[1])*i/k])};
+ for(let i=0;i<n;i++){const[x,z,r]=CORNERS[i],p=CORNERS[(i+n-1)%n],q=CORNERS[(i+1)%n],u=[x-p[0],z-p[1]],v=[q[0]-x,q[1]-z],lu=Math.hypot(...u),lv=Math.hypot(...v);u[0]/=lu;u[1]/=lu;v[0]/=lv;v[1]/=lv;
+  const cr=u[0]*v[1]-u[1]*v[0],a=Math.atan2(cr,u[0]*v[0]+u[1]*v[1]),t=r*Math.tan(Math.abs(a)/2),A=[x-u[0]*t,z-u[1]*t],g=Math.sign(a),c=[A[0]-u[1]*r*g,A[1]+u[0]*r*g];line(from,A);
+  const k=Math.max(2,Math.round(Math.abs(a)*r/step)),o=[A[0]-c[0],A[1]-c[1]];for(let j=1;j<=k;j++){const w=a*j/k,C=Math.cos(w),S=Math.sin(w);P.push([c[0]+o[0]*C-o[1]*S,c[1]+o[0]*S+o[1]*C])}from=P.at(-1)}
+ line(from,START);P.pop();
+ let s=0;const D=P.map((p,i)=>i?s+=Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]):0),L=s+step,h=table(L,HEIGHT);return P.map((p,i)=>[p[0],h(D[i]),p[1]])}
+export const POINTS=lay();
+const smo=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
+const D=[0];for(let i=1;i<POINTS.length;i++)D.push(D[i-1]+Math.hypot(POINTS[i][0]-POINTS[i-1][0],POINTS[i][2]-POINTS[i-1][2]));
+const near=(x,z)=>{let b=0,d=1e9;POINTS.forEach((p,i)=>{const q=Math.hypot(p[0]-x,p[2]-z);if(q<d){d=q;b=i}});return D[b]};
+function bow(s0,s1,off){const o=[];for(let j=0;j<=32;j++){const t=j/32,s=s0+(s1-s0)*t;let i=1;while(D[i]<s)i++;const a=POINTS[i-1],b=POINTS[i],d=D[i]-D[i-1],u=(s-D[i-1])/d,dx=(b[0]-a[0])/d,dz=(b[2]-a[2])/d,l=Math.sign(off)*(3+Math.abs(off)*smo(Math.min(t,1-t)/.36));o.push([a[0]+(b[0]-a[0])*u-dz*l,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u+dx*l])}return o}
+export const KELP_S=[near(226,-160),near(231,-6)],SUNK_S=[near(196,326),near(52,326)];
+// 1 Kelp Run (the whale lies down on it for the last lap), 2 the Sunken Road (it rises at half time), 3 the Pearl Cave (a giant clam opens)
+export const BRANCHES=[
+ {id:'kelpway',name:'Kelp Run',hidden:false,lure:.5,width:7.5,wall:9.8,shut:[3],grace:5,points:bow(...KELP_S,-29)},
+ {id:'sunken',name:'The Sunken Road',hidden:false,lure:.55,width:8,wall:10.4,shut:[1],grace:5,points:bow(...SUNK_S,-25)},
+ {id:'pearl',name:'The Pearl Cave',points:[[228.7,11,-64],[224,11,-43],[216,11,-22],[204,10.4,-4],[188,8.6,9],[170,6.8,18.5],[150,5.4,26]],width:4.6,wall:5.8,from:2}];

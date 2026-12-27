@@ -1,0 +1,72 @@
+// The room everyone sits in. Screens and the game core only ever talk to `net`, never to a socket, so the real connection can replace the
+// local stand-in below without touching them. The stand-in runs on this PC: you lead the room and bots fill the other seats.
+//   seat  = {id, name, racer, gear:{skin,vehicle}, bot, me, host, ready, ping (ms, null for bots), say, sayT, vote}
+//   rules = {map:'vote'|'pick'|'random', track, speed, laps, difficulty, bots, mirror}
+import { TRACKS } from './tracks.js'; import { RACERS, SKINS, VEHICLES } from './racers.js'; import { GLIDERS } from './gliders.js';
+export const SEATS = 8, PEOPLE = 6, NAME_MAX = 12, CODE_LEN = 5, ADDR_MAX = 40, VOTE_SECS = 12;
+export const SAY = ['Hello!', 'Ready?', 'Nice drift!', 'Oh crumbs!', 'Good game!', 'One more!'];
+export const cleanName = s => String(s || '').replace(/[^A-Za-z0-9 .-]/g, '').replace(/\s+/g, ' ').slice(0, NAME_MAX).trimStart();
+export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN);
+export const cleanAddr = s => String(s || '').replace(/[^A-Za-z0-9.:-]/g, '').slice(0, ADDR_MAX);
+const pick = a => a[Math.random() * a.length | 0], ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const gear = id => { const sk = (SKINS[id] || []).filter(s => s.rarity < 4), v = VEHICLES.filter(v => !v.owner && v.rarity < 4); return { skin: Math.random() < .45 && sk.length ? pick(sk).id : 'classic', vehicle: Math.random() < .35 && v.length ? pick(v).id : VEHICLES.find(v => v.owner === id)?.id, glider: Math.random() < .6 ? pick(GLIDERS.filter(g => g.rarity < 4)).id : 'toast' } };
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]] } return a };
+
+// The installed game brings `desktop.net`, a sealed line to a server: {connect(address, name, fresh), send(message), fast(bytes), close(), on(f)}
+const io = globalThis.desktop?.net || null, VER='0.14';
+export const net = {
+  status: 'off', why: '', rtt: 0, addr: '', retry: 0, wish: null, can: !!io,
+  /** true once a real server is on the other end */ live: false, /** rooms open on the server: {id, leader, n, racing}. The code is never in this list */ rooms: [], room: null, subs: [], on(f) { this.subs.push(f) }, emit(n, d) { for (const f of this.subs) f(n, d) },
+  get me() { return this.room?.seats.find(s => s?.me) }, get leader() { return !!this.me?.host }, get list() { return (this.room?.seats || []).filter(Boolean) },
+  open(me, rules = {}) {
+    if (this.live) return this.ask({ t: 'create', ...this.look(me), rules });
+    this.room = { code: this.live ? Array.from({ length: CODE_LEN }, () => pick(ABC)).join('') : null, rules: { map: 'vote', track: TRACKS[0].id, speed: 1, laps: 3, difficulty: 1, bots: 7, mirror: false, ...rules }, seats: Array(SEATS).fill(null), last: null, races: 0, poll: null };
+    this.room.seats[0] = { id: 'me', me: true, host: true, ready: true, ping: 0, sayT: 0, ...me }; this.fill(); this.emit('seats');
+  },
+  /** Go to a server and keep `rooms` up to date. The stand-in has nobody to call */
+  connect(addr, name, fresh = false) { if (!io) return; if (name) this.name = name; if (addr === this.addr && !fresh && this.status !== 'off') { if (this.live && name && name !== this.told) io.send({ t: 'name', name: this.told = name }); return } this.addr = addr; this.retry = 0; if (this.live || this.status !== 'off') { io.close(); this.lost('') } this.why = ''; if (!addr) return; this.status = 'connecting'; this.told = this.name; io.connect(addr, this.name || 'Toaster', VER, fresh) },
+  look: me => ({ racer: me.racer, skin: me.gear?.skin, vehicle: me.gear?.vehicle, glider: me.gear?.glider, trail: me.trail, steer: me.steer }),
+  /** Send a wish and wait for the answer: '' when seated, else the reason */
+  ask(o) { this.wish?.('...'); return new Promise(f => { const t = setTimeout(() => f('The server did not answer.'), 5000); this.wish = w => { clearTimeout(t); this.wish = null; f(w) }; io.send(o) }) },
+  send(o) { if (this.live) io.send(o) }, fast(b) { if (this.live) io.fast(b) },
+  lost(why) { const was = !!this.room && this.live; if (this.live) this.room = null; this.live = false; this.rooms = []; this.status = 'off'; this.why = why; this.wish?.(why || 'Not connected.'); if (was) this.emit('lost', why || 'The connection was closed.') },
+  /** Everything a server can say. Unknown words are ignored */
+  heard(o) {
+    if (o.t === 'hi') { this.live = true; this.status = 'on'; this.why = ''; if (this.room) this.room = null } else if (o.t === 'rooms') this.rooms = Array.isArray(o.rooms) ? o.rooms.slice(0, 20) : [];
+    else if (o.t === 'room') { const old = new Map(this.list.map(s => [s.id, s])), was = this.room, P = o.poll; this.room = { id: o.id, code: o.code, phase: o.phase, rules: o.rules, last: null, races: 0, seats: o.seats.map(s => { if (!s) return null; const q = old.get(s.id); return { ...s, me: s.id === o.you, sayT: q?.sayT || 0, say: q?.say } }), poll: P ? { maps: P.maps, t: P.left, won: P.won, wonT: 0 } : null }; if (P && P.won != null && was?.poll?.won == null) this.emit('won', P.maps[P.won]); this.wish?.(''); this.emit('seats'); this.emit('phase', { now: o.phase, was: was?.phase }) }
+    else if (o.t === 'no') this.wish?.(String(o.why)); else if (o.t === 'note') this.emit('note', String(o.text)); else if (o.t === 'left') { const had = !!this.room; this.room = null; if (had) this.emit('left', o.why || '') } else if (o.t === 'say') { const s = this.list.find(s => s.id === o.id); if (s && SAY[o.n]) this.said(s, SAY[o.n]) } else if (o.t === 'pings') { for (const [id, ms] of o.p) { const s = this.list.find(s => s.id === id); if (s) s.ping = ms } } else if (['race', 'go', 'late', 'results'].includes(o.t)) this.emit(o.t, o); else if (o.t === 'ev') this.emit('ev', o.E);
+  },
+  /** Resolves to an error text, or '' when seated. The stand-in has nobody to call. */
+  async join(code, id, me) { if (!this.live) return 'offline'; return this.ask({ t: 'join', code, ...(id == null ? {} : { id }), ...this.look(me) }) },
+  leave() { if (this.live) { io.send({ t: 'leave' }); this.room = null; return } this.room = null },
+  ready(v) { if (this.live) io.send({ t: 'ready', v }) },
+  set(ch) { if (this.live) { io.send({ t: 'set', ...this.look(ch) }); return } if (this.me) { Object.assign(this.me, ch); if (ch.racer) this.fill(); this.emit('seats') } },
+  rule(k, v) { if (!this.leader) return; if (this.live) { this.room.rules[k] = v; io.send({ t: 'rule', k, v }); return } this.room.rules[k] = v; if (k === 'bots') this.fill(); this.emit(k === 'bots' ? 'seats' : 'rules') },
+  /** Seat the wanted number of bots, never two of the same racer */
+  fill() {
+    const R = this.room, S = R.seats, used = new Set(S.filter(s => s && !s.bot).map(s => s.racer)); let left = R.rules.bots;
+    for (let i = 0; i < SEATS; i++) { const s = S[i]; if (s && !s.bot) continue; if (left <= 0) { S[i] = null; continue } left--; if (s && !used.has(s.racer)) { used.add(s.racer); continue } S[i] = null }
+    left = R.rules.bots - S.filter(s => s?.bot).length; for (let i = 0; i < SEATS && left > 0; i++) if (!S[i]) { S[i] = this.bot(used); used.add(S[i].racer); left-- }
+  },
+  bot(used) { const r = pick(RACERS.filter(r => !used.has(r.id))); return { id: 'bot_' + r.id, name: r.name, racer: r.id, gear: gear(r.id), bot: true, ready: true, ping: null, sayT: 0 } },
+  /** Leader: send this bot home and seat another */
+  swap(i) { const S = this.room.seats, s = S[i]; if (!this.leader || !s?.bot) return; if (this.live) return io.send({ t: 'swap', id: s.id }); const used = new Set(S.filter(Boolean).map(q => q.racer)); S[i] = this.bot(used); this.emit('seats'); this.said(S[i], SAY[0]) },
+  said(s, text) { s.say = text; s.sayT = 2.6; this.emit('say', s) },
+  say(text) { const m = this.me; if (!m || m.sayT > 1.9) return; if (this.live) return io.send({ t: 'say', n: SAY.indexOf(text) }); this.said(m, text); const b = this.list.filter(s => s.bot); if (b.length && Math.random() < .75) { const s = pick(b); s.next = { t: .7 + Math.random(), text: text === SAY[1] ? 'Ready!' : pick([text, pick(SAY)]) } } },
+  // ---- choosing the map
+  /** Three maps to vote on; the last one raced sits out */
+  startVote() { if (this.live) return io.send({ t: 'start' }); const R = this.room; for (const s of this.list) { s.vote = null; s.voteT = s.bot ? 1 + Math.random() * 4.5 : 1e9 } R.poll = { maps: shuffle(TRACKS.map(t => t.id).filter(t => t !== R.last)).slice(0, 3), t: VOTE_SECS, won: null, wonT: 0 } },
+  vote(i) { const m = this.me, P = this.room?.poll; if (m && P && P.won == null) { if (this.live) io.send({ t: 'vote', i }); m.vote = i; this.emit('vote', m) } },
+  tick(dt) {
+    if (io && this.status === 'off' && this.addr && this.watch && /^(timeout|no answer)$/.test(this.why) && (this.retry += dt) > 4) { const a = this.addr; this.addr = ''; this.connect(a) }
+    const R = this.room; if (!R) return; for (const s of this.list) { if (s.sayT > 0) s.sayT -= dt; if (s.next && (s.next.t -= dt) <= 0) { this.said(s, s.next.text); s.next = null } }
+    const P = R.poll; if (!P) return; if (P.won != null) { P.wonT += dt; return } P.t = Math.max(0, P.t - dt); if (this.live) return; const L = this.list;
+    for (const s of L) if (s.vote == null && (s.voteT -= dt) <= 0) { s.vote = Math.random() * 3 | 0; this.emit('vote', s) }
+    if (L.every(s => s.vote != null)) P.t = Math.min(P.t, 1.6); if (P.t > 0) return; const n = P.maps.map((_, i) => L.filter(s => s.vote === i).length), top = Math.max(...n); P.t = 0; P.won = pick([0, 1, 2].filter(i => n[i] === top)); this.emit('won', P.maps[P.won]);
+  },
+  /** Everything the core needs to start the race */
+  order(track) { const R = this.room, m = this.me; R.last = track; R.races++; return { mode: 'online', track, racer: m.racer, speed: R.rules.speed, laps: R.rules.laps, difficulty: R.rules.difficulty, mirror: R.rules.mirror, crew: this.list.map(s => ({ id: s.racer, gear: s.gear, name: s.name, me: !!s.me, ping: s.ping, bot: !!s.bot })) } },
+};
+if (io) io.on((n, x) => { if (n === 'msg') net.heard(x); else if (n === 'fast') net.emit('snap', x); else if (n === 'rtt') net.rtt = x; else if (n === 'close') net.lost(x) });
+/** What went wrong, in plain words */
+export const reason = w => ({ timeout: 'No answer from that address. Is the server running?', 'no answer': 'The connection dropped.', address: 'That address does not work. Check the spelling.', version: 'The server runs a different version of the game.', pin: 'This server is not the same one as last time. If you set it up again, type the address once more.', left: '', off: '' })[w] ?? w;

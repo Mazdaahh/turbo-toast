@@ -1,0 +1,47 @@
+// TURBO TOAST GP logo: chrome-blue TURBO, letters of buttered toast, wheels under the slice-shaped O, GP chequer badge.
+import { INK, DG, mk, mask, dilate, paint, ramp, rgb, dtext, dmeasure } from '../font.js';
+import { poly, disc, ease, clamp, twinkle, lean, checker } from './gfx.js';
+const SLICE = { w: 12, parts: [[[[1.2, 5], [0, 3.6], [0, 1.6], [1.8, 0], [4.8, 0], [6, .7], [7.2, 0], [10.2, 0], [12, 1.6], [12, 3.6], [10.8, 5], [10.8, 10.6], [9.4, 12], [2.6, 12], [1.2, 10.6]], [[4.5, 4.4], [7.5, 4.4], [7.5, 8.2], [4.5, 8.2]]]] };
+function toastLetter(ch, size) {
+  const G = ch === 'O' ? SLICE : DG[ch], pad = 14, M = mask(G.parts, G.w, size, .1, pad), k = size / 60;
+  // distance from the edge in pixels, by repeated erosion: outer band = crust, then toasted rim, then crumb
+  const inv = { m: M.m.map(v => 1 - v), W: M.W, H: M.H }, dist = new Uint8Array(M.m.length); for (let r = 1; r <= 5; r++) { const e = dilate(inv, r); e.m.forEach((v, i) => { if (v && M.m[i] && !dist[i]) dist[i] = r }) }
+  const crumb = ramp(['#fff3c4', '#ffdf8a', '#ffc55c'], size).map(rgb), W = M.W;
+  const front = paint(M, (x, y) => { const d = dist[y * W + x], n = ((x * 7919 + y * 104729) ^ (x * y * 31)) >>> 0, v = Math.min(size - 1, Math.max(0, y - pad)); if (d && d <= Math.ceil(2 * k)) return y - pad < size * .5 ? rgb('#d98432') : rgb('#a9521f'); if (d && d <= Math.ceil(3 * k)) return rgb('#f0a848'); return n % 23 === 0 ? rgb('#e8a94e') : crumb[v] });
+  // melted butter cap: drips of different length from the top edge
+  const g = front.getContext('2d'); for (let x = 0; x < W; x++) { let top = -1; for (let y = 0; y < M.H; y++) if (M.m[y * W + x]) { top = y; break } if (top < 0 || top > pad + size * .3) continue; const dr = Math.round(size * (.13 + .1 * Math.max(0, Math.sin(x * .42 / k + ch.charCodeAt(0) * 1.7)) ** 2)); for (let i = 0; i < dr && M.m[(top + i) * W + x]; i++) { g.fillStyle = i < 1 ? '#ffffff' : i > dr - 3 ? '#ffc928' : '#ffee6a'; g.fillRect(x, top + i, 1, 1) } }
+  return { M, front, pad, adv: G.w * size / 12 + 5 * k };
+}
+function chromeLetter(ch, size) {
+  const G = DG[ch], pad = 14, M = mask(G.parts, G.w, size, .22, pad), top = ramp(['#ffffff', '#c8fbff', '#3fd4ff', '#1f7cf5'], Math.round(size * .55)).map(rgb), bot = ramp(['#241a7a', '#8a2ad0', '#ff4fb4', '#ffd9a0'], Math.round(size * .47) + 2).map(rgb);
+  const front = paint(M, (x, y) => { const v = y - pad, up = !M.m[(y - 1) * M.W + x]; if (up) return [255, 255, 255]; return v < top.length ? top[Math.max(0, v)] : bot[Math.min(bot.length - 1, v - top.length)] });
+  return { M, front, pad, adv: G.w * size / 12 + 3 };
+}
+/** Back plate of one letter: cream rim, ink outline, long hot-pink extrusion */
+function backs(L, depth) { const o = dilate(L.M, 3), r = dilate(L.M, 5), c = mk(L.M.W, L.M.H + depth + 6), g = c.getContext('2d'), P = (m, col) => paint(m, () => rgb(col)); const ink = P(r, INK), ex = P(o, '#ff2f86'), ex2 = P(o, '#8a1f9a'); for (let i = depth + 3; i >= 0; i--) g.drawImage(ink, 0, i); for (let i = depth; i > 0; i--) g.drawImage(i > depth / 2 ? ex2 : ex, 0, i); g.drawImage(P(o, INK), 0, 0); return c }
+const cache = {};
+function build(S) { // S = size of TOAST
+  if (cache[S]) return cache[S]; const s1 = Math.round(S * .62), d = Math.round(S * .12), A = [], B = [];
+  const T = [...'TURBO'].map(c => chromeLetter(c, s1)), O = [...'TOAST'].map(c => toastLetter(c, S)); let x = Math.round(S * .12);
+  for (const l of T) { A.push({ ...l, back: backs(l, d - 2), x, y: 0 }); x += l.adv } const w1 = x; x = 0; for (const l of O) { B.push({ ...l, back: backs(l, d), x, y: Math.round(s1 + S * .16) }); x += l.adv }
+  return cache[S] = { L: [...A, ...B], w: Math.round(x + S * .1), h: Math.round(s1 + S * 1.16 + d), w1, s1, S, d };
+}
+export const logoSize = S => build(S);
+let buf = null;
+/** Draw logo with its top-left at x,y. t = seconds since the title appeared: letters pop up like from a toaster. */
+export function drawLogo(g, x, y, S, t, calm = false) {
+  const B = build(S), p = 40; if (!buf || buf.width < B.w + p * 2 || buf.height < B.h + p * 2 + 60) buf = mk(B.w + p * 2 + 20, B.h + p * 2 + 60); const q = buf.getContext('2d'); q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, buf.width, buf.height); q.imageSmoothingEnabled = false;
+  const pos = B.L.map((l, i) => { const u = (t - .05 - i * .045) / .42; if (u <= 0) return null; const e = ease.back(u), idle = u > 1 && !calm ? Math.sin(t * 2.2 - i * .55) * 1.6 : 0; return [Math.round(p + l.x - l.pad), Math.round(p + l.y - l.pad + (1 - e) * (i < 5 ? -B.S * 1.3 : B.S * 1.1) + idle)] });
+  // speed streaks trailing off TURBO
+  const z = ease.out((t - .3) / .35); if (z > 0) for (let i = 0; i < 4; i++) { const Y = p + B.s1 * (.18 + i * .22), l = z * (B.S * (.55 - i * .1) + (calm ? 0 : Math.sin(t * 9 + i * 2) * 4)), X = p + B.S * .1 - i * 3; poly(q, [X - l - 6, Y + 3, X + 6, Y - 2, X + 6, Y + 5], INK); poly(q, [X - l, Y + 2, X + 6, Y - 1, X + 6, Y + 3], ['#39e0ff', '#ff4fb4', '#ffd23f', '#fff6df'][i]) }
+  // wheels under the O slice
+  const o = B.L[7], op = pos[7]; if (op) for (const s of [.24, .8]) { const X = op[0] + o.pad + S * s, Y = op[1] + o.pad + S * 1.13 + B.d * .9, r = S * .17; disc(q, X, Y, r + 2, INK); disc(q, X, Y, r, '#3b2f66'); disc(q, X, Y, r * .6, '#ffd23f'); const a = calm ? 0 : t * 9; for (let j = 0; j < 3; j++) disc(q, X + Math.cos(a + j * 2.09) * r * .33, Y + Math.sin(a + j * 2.09) * r * .33, r * .16, INK) }
+  B.L.forEach((l, i) => pos[i] && q.drawImage(l.back, ...pos[i])); 
+  // GP badge
+  const b = ease.back((t - .5) / .3); if (b > 0) { const w = S * .92, h = B.s1 * .98, X = p + B.w1 + S * .1 + (1 - b) * 60, Y = p + B.s1 * .0; q.globalAlpha = clamp(b * 2); lean(q, X - 3, Y - 3, w + 6, h + 6, INK, h * .24); lean(q, X, Y, w, h, '#fff6df', h * .22); lean(q, X + 2, Y + 2, w - 4, h - 4, ['#ff7a5a', '#ff2f6d', '#b3126a'], h * .2); q.save(); q.beginPath(); q.rect(X + 4, Y + h - Math.round(h * .2), w - 8, Math.round(h * .2) - 2); q.clip(); checker(q, Math.round(X + 4), Math.round(Y + h - h * .2), Math.round(w - 8), Math.round(h * .2) - 2, calm ? 0 : t * 12, '#fff', INK, Math.max(3, Math.round(h * .09))); q.restore(); dtext(q, 'GP', X + w / 2 + h * .1, Y + h * .14, { size: Math.round(h * .56), fill: 'white', a: .5, ow: 2, depth: 2 }); q.globalAlpha = 1 }
+  B.L.forEach((l, i) => pos[i] && q.drawImage(l.front, ...pos[i]));
+  // travelling shine, only over the letter faces already drawn
+  const sh = (t % 4 - 1.2) / .6; if (sh > 0 && sh < 1 && !calm) { q.globalCompositeOperation = 'source-atop'; q.globalAlpha = .5; const X = p - 40 + sh * (B.w + 80); poly(q, [X + 50, 0, X + 76, 0, X + 6, buf.height, X - 20, buf.height], '#fff'); q.globalAlpha = 1; q.globalCompositeOperation = 'source-over' }
+  if (t > .8 && !calm) for (let i = 0; i < 4; i++) { const c = (t * .7 + i * .37) % 1, n = Math.floor(t * .7 + i * .37); twinkle(q, p + ((n * 97 + i * 61) % 100) / 100 * B.w, p + ((n * 43 + i * 29) % 100) / 100 * B.h, Math.sin(c * Math.PI) * 5) }
+  g.drawImage(buf, Math.round(x - p), Math.round(y - p)); return B;
+}

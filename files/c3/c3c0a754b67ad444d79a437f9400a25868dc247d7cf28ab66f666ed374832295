@@ -1,0 +1,132 @@
+// Cloudbreak Temple kit: animated materials, clouds, islands' neighbours, temple parts and creatures.
+// Nothing in here knows about the track layout (that lives in sky_layout.js and sky.js).
+import {T,R,rr,tex,speck,std,glow,add,box,cyl,ico,bake,NOISE,SKY,noise as vn} from '../util.js';import {PX} from '../render.js';
+const V=(...a)=>new T.Vector3(...a),L90=Math.PI/2;
+export const uT={value:0},uWind={value:0},uCheer={value:.3},uP={value:V(0,0,0)},uStorm={value:0},uFlash={value:0}; // shared by every shader below
+const cache=new Map();
+export const resetKit=()=>cache.clear();
+const memo=(k,f)=>{if(!cache.has(k))cache.set(k,f());return cache.get(k)};
+export const C=(c,o)=>memo(c+JSON.stringify(o||0),()=>std(c,o));     // cached matte colour
+export const G=(c,i=2)=>memo('g'+c+i,()=>glow(c,i));                 // cached glowing colour
+export const matte=()=>C('#fff',{vertexColors:true});
+export const PAL={stone:'#f4ede0',stone2:'#e2d6cc',shade:'#c3b4bd',roof:'#1fb5b0',roof2:'#17909c',coral:'#f0503f',gold:'#ffc23c',wood:'#a0583c',moss:'#86bf5a'};
+
+/* ---------- shader animation: everything moves in the vertex shader so update() stays cheap ---------- */
+const patch=(m,head,body,uni={})=>{m.onBeforeCompile=s=>{Object.assign(s.uniforms,{uT,uWind,...uni});s.vertexShader='uniform float uT,uWind;'+head+'\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n{'+body+'}')};m.customProgramCacheKey=()=>head+body;return m};
+// cloth: uv.x = how free the vertex is (0 pinned .. 1 loose)
+export const cloth=()=>memo('cloth',()=>patch(std('#fff',{side:T.DoubleSide,vertexColors:true}),'',`float ph=position.x*.9+position.z*.8+position.y*.7;transformed+=normal*(sin(uWind*5.+ph*1.6)*.26+sin(uWind*3.1+ph)*.14)*uv.x;`));
+export const treeMat=()=>memo('tree',()=>patch(std('#fff',{vertexColors:true}),'',`float ph=instanceMatrix[3].x*.2+instanceMatrix[3].z*.17;transformed.x+=(sin(uWind*1.6+ph)*.09+.03)*max(0.,position.y-1.2);transformed.y+=sin(uWind*2.7+ph+position.x*2.)*.05*step(2.,position.y);`));
+export const crowdMat=()=>memo('crowd',()=>{const m=std('#fff',{vertexColors:true});m.onBeforeCompile=s=>{s.uniforms.uT=uT;s.uniforms.uCheer=uCheer;s.vertexShader='uniform float uT,uCheer;attribute float aTint;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+ {float ph=fract(sin(dot(instanceMatrix[3].xz,vec2(12.98,78.2)))*437.5)*6.28;transformed.y+=abs(sin(uT*(4.+ph*.25)+ph))*uCheer;transformed.x+=sin(uT*2.+ph)*.06*position.y;}`).replace('#include <color_vertex>',`vColor=vec4(color,1.);
+ #ifdef USE_INSTANCING_COLOR
+ vColor.rgb=mix(color,color*instanceColor.rgb,aTint);
+ #endif`)};return m});
+// spin about the local Z axis; the instance's scale sets the size
+export const spinMat=()=>memo('spin',()=>patch(std('#fff',{vertexColors:true,side:T.DoubleSide}),'',`float a=uWind*2.2+instanceMatrix[3].x;transformed.xy=mat2(cos(a),sin(a),-sin(a),cos(a))*transformed.xy;`));
+// kites: sway around their anchor, tail follows
+export const kiteMat=()=>memo('kite',()=>patch(std('#fff',{vertexColors:true,side:T.DoubleSide,emissive:'#fff',emissiveIntensity:.12}),'',`float ph=instanceMatrix[3].x*.31+instanceMatrix[3].z*.23;transformed.x+=sin(uWind*3.+ph+position.y*.7)*.3*max(0.,-position.y-1.)*.5;transformed.x+=sin(uWind*.7+ph)*1.6;transformed.y+=sin(uWind*.9+ph*2.)*.9;`));
+// drifting low-poly clouds
+export const puffMat=()=>memo('puff',()=>{const m=std('#fff',{flatShading:false,roughness:1,emissive:'#8fa4dc',emissiveIntensity:.42,vertexColors:true});return patch(m,'',`float ph=instanceMatrix[3].x*.05+instanceMatrix[3].z*.09;transformed.x+=sin(uT*.07+ph)*.25;transformed.y+=sin(uT*.2+ph)*.05;`)});
+export const beastMat=()=>memo('beast',()=>patch(std('#fff',{vertexColors:true,flatShading:true,side:T.DoubleSide,emissive:'#3a5fa0',emissiveIntensity:.22}),'',
+ `float ph=uT*1.05-position.z*.13;transformed.y+=sin(ph)*(.35+abs(position.x)*abs(position.x)*.015+max(0.,position.z)*max(0.,position.z)*.012);`));
+
+/* ---------- textures ---------- */
+export const slabTex=()=>tex(128,64,(g,w,h)=>{speck('#f0eeee',['#fff','#e2dfe0','#e9e6e6','#d9d5d8'],1500)(g,w,h);g.fillStyle='#c4bac8';for(let j=0;j<4;j++){g.fillRect(0,j*16,w,1);for(let i=0;i<9;i++)g.fillRect((i*16+(j%2)*8)%w,j*16,1,16)}
+ for(let i=0;i<14;i++){g.fillStyle=['rgba(120,100,140,.16)','rgba(255,255,255,.3)'][i%2];g.fillRect((R()*8|0)*16+1,(R()*4|0)*16+1,15,15)}
+ g.fillStyle='#fffdf4';g.fillRect(4,0,2,h);g.fillRect(w-6,0,2,h);g.fillStyle='#fff';g.fillRect(w/2-2,6,3,34)});
+export const plankTex=()=>tex(64,64,(g,w,h)=>{for(let i=0;i<8;i++){g.fillStyle=['#fff','#e4dcd4','#f2ece6','#d6ccc4','#ece4dc','#f8f4f0','#dcd2ca','#e8e0d8'][i];g.fillRect(0,i*8,w,8);g.fillStyle='#a08484';g.fillRect(0,i*8+7,w,1);for(let k=0;k<7;k++){g.fillStyle='rgba(60,20,30,.1)';g.fillRect(R()*w|0,i*8+(R()*6|0),6+R()*12,1)}}g.fillStyle='#fff8e8';g.fillRect(2,0,1,h);g.fillRect(w-3,0,1,h)});
+export const glassTex=()=>tex(64,64,(g,w,h)=>{g.fillStyle='#8fe6ee';g.fillRect(0,0,w,h);for(let i=0;i<110;i++){g.fillStyle=['rgba(255,255,255,.4)','rgba(70,170,220,.35)','rgba(200,250,255,.4)'][i%3];g.fillRect(R()*w|0,R()*h|0,4+R()*14|0,1+R()*2|0)}g.fillStyle='#f2ffff';for(let j=0;j<h;j+=32)g.fillRect(0,j,w,2);g.fillRect(2,0,2,h);g.fillRect(w-4,0,2,h);g.fillStyle='#4cc0dc';for(let j=0;j<h;j+=32)g.fillRect(0,j+2,w,1);g.fillStyle='#ffe9a8';g.fillRect(31,8,2,16);g.fillRect(31,40,2,16)});
+export const cloudTex=()=>tex(64,64,(g,w,h)=>{g.fillStyle='#fff4ea';g.fillRect(0,0,w,h);for(let i=0;i<130;i++){g.fillStyle=['#ffffff','#ffdfe0','#f3e2f4','#fff8d8'][i%4];g.fillRect(R()*w|0,R()*h|0,4+R()*10|0,2+R()*3|0)}});
+
+/* ---------- geometry helpers ---------- */
+export const paint=(g,c)=>{const n=g.attributes.position.count,q=new T.Color(c),a=[];for(let i=0;i<n;i++)a.push(q.r,q.g,q.b);g.setAttribute('color',new T.Float32BufferAttribute(a,3));return g};
+export const merge=g=>bake(g).children[0].geometry;                                  // group of plain matte parts -> one coloured geometry
+const tris=(P,U,K)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));if(U)g.setAttribute('uv',new T.Float32BufferAttribute(U,2));if(K)g.setAttribute('color',new T.Float32BufferAttribute(K,3));g.computeVertexNormals();return g};
+export function rock(r,sq=.7,d=1){const g=ico(r,d),p=g.attributes.position,o=rr(0,99);for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=.76+.46*Math.abs(Math.sin(x*2.1/r+o)*Math.cos(z*1.7/r+o*2)+Math.sin(y*2.4/r+o))*.7;p.setXYZ(i,x*k,y*k*sq,z*k)}g.computeVertexNormals();return g}
+// curved hip roof with lifted corners, 4-sided. y=0 is the eave line
+export function roofGeo(w,d,h,lift=.16){const rows=[[1,0],[.74,.2],[.45,.52],[.12,1]],P=[],ring=([k,y],j)=>{const o=[];for(const[x,z]of[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]])o.push([x*k*w/2,y*h+(x&&z&&j==0?lift*h+.15:0),z*k*d/2]);return o};
+ for(let j=0;j<3;j++){const A=ring(rows[j],j),B=ring(rows[j+1],j+1);for(let i=0;i<8;i++){const n=(i+1)%8;P.push(...A[i],...B[i],...A[n],...A[n],...B[i],...B[n])}}
+ const t=ring(rows[3],3);P.push(...t[0],...t[6],...t[4],...t[0],...t[4],...t[2]);const e=ring(rows[0],0);for(let i=0;i<8;i++){const n=(i+1)%8;P.push(...e[i],...e[n],0,.12*h,0)}return tris(P)}
+export function roof(g,w,d,h,y,x=0,z=0,c=PAL.roof){add(g,roofGeo(w,d,h),C(c),x,y,z);for(const q of[-1,1]){add(g,box(w*.86,.16,.2),C(PAL.gold),x,y+.06,z+q*d*.475);add(g,box(.2,.16,d*.86),C(PAL.gold),x+q*w*.475,y+.06,z)}}
+export const finial=(g,y,s=1,x=0,z=0)=>{add(g,cyl(.12*s,.2*s,1*s,6),C(PAL.gold),x,y+.4*s,z);add(g,ico(.36*s,0),C(PAL.gold),x,y+1.1*s,z);add(g,new T.ConeGeometry(.14*s,.9*s,6),C(PAL.gold),x,y+1.75*s,z)};
+export function column(g,h,x=0,z=0,r=.55,{top=1,c=PAL.stone,y=0}={}){add(g,box(r*3,.5,r*3),C(PAL.stone2),x,y+.25,z);add(g,cyl(r*.86,r,h-.5,7),C(c),x,y+.5+(h-.5)/2,z);add(g,new T.CylinderGeometry(r*1.02,r*1.02,.24,7,1,true),C(PAL.roof),x,y+h*.62,z);if(top){add(g,new T.CylinderGeometry(r*1.35,r*.9,.5,7,1,true),C(PAL.stone2),x,y+h+.1,z);add(g,box(r*3,.4,r*3),C(PAL.stone),x,y+h+.5,z)}else add(g,new T.ConeGeometry(r*.85,.7,5),C(PAL.shade),x+.1,y+h+.2,z,.2,0,.3)}
+// hanging cloth banner with a painted sun; top edge at y
+export function bannerGeo(w,h,c='#f0503f',c2='#ffd86a'){const P=[],U=[],K=[],n=5,a=new T.Color(c),b=new T.Color(c2);for(let i=0;i<n;i++)for(let j=0;j<3;j++){const x0=-w/2+w*j/3,x1=x0+w/3,y0=-h*i/n,y1=-h*(i+1)/n,q=(j==1&&(i==1||i==3))||i==n-1?b:a,e=i==n-1&&j==1?-.5:0;P.push(x0,y0,0,x0,y1,0,x1,y0,0,x1,y0,0,x0,y1+0,0,x1,y1+e*0,0);U.push(i/n,0,(i+1)/n,0,i/n,0,i/n,0,(i+1)/n,0,(i+1)/n,0);for(let k=0;k<6;k++)K.push(q.r,q.g,q.b)}return tris(P,U,K)}
+export const flagGeo=(w,h,c)=>{const g=new T.PlaneGeometry(w,h,4,1);g.translate(w/2,0,0);return paint(g,c)};
+export function bunting(a,b,sag,cols,step=1.1){const L=a.distanceTo(b),n=Math.max(3,L/step|0),P=[],U=[],K=[],p=k=>a.clone().lerp(b,k).add(V(0,-sag*4*k*(1-k),0)),c=new T.Color();
+ for(let i=0;i<n;i++){const A=p((i+.1)/n),B=p((i+.9)/n),M=p((i+.5)/n);P.push(...A,...B,M.x,M.y-.85,M.z);U.push(0,0,0,0,1,1);c.set(cols[i%cols.length]);for(let k=0;k<3;k++)K.push(c.r,c.g,c.b);const E=p(i/n),F=p((i+1)/n);P.push(...E,...F,F.x,F.y+.07,F.z);U.push(0,0,0,0,0,0);for(let k=0;k<3;k++)K.push(.9,.85,.75)}return tris(P,U,K)}
+// cherry tree: bent trunk and a cloud of faceted blossom clumps. kind 1 = green
+export function treeGeo(kind=0){const g=new T.Group(),b=kind?['#5fae52','#7cc45e','#4d9a50']:['#ff9fc0','#ffb9d0','#ff86ae','#ffd3e0'];add(g,cyl(.16,.34,2.2,5),C('#7a4a46'),.1,1,0,0,0,-.12);add(g,cyl(.1,.17,1.7,4),C('#7a4a46'),.75,2.6,.1,0,0,-.75);add(g,cyl(.1,.17,1.6,4),C('#7a4a46'),-.35,2.7,-.1,.2,0,.6);
+ [[.2,4,0,1.5],[1.5,3.3,.3,1.1],[-1.1,3.4,-.2,1.2],[.3,3.3,1.2,1],[.1,3.5,-1.2,1.05]].forEach(([x,y,z,r],i)=>add(g,rock(r,.78,0),C(b[i%b.length]),x,y,z));return merge(g)}
+export function personGeo(){const mk=parts=>{const g=new T.Group();for(const[w,h,d,x,y,z,c,rz]of parts)add(g,box(w,h,d),C(c),x,y,z,0,0,rz||0);return merge(g)};
+ const g=mk([[.5,.8,.32,0,.95,0,'#fff'],[.16,.55,.16,-.42,1.4,0,'#fff',.55],[.16,.55,.16,.42,1.4,0,'#fff',-.55],[.44,.6,.3,0,.3,0,'#5a4a80'],[.42,.44,.38,0,1.62,.02,'#eab48c'],[.8,.12,.8,0,1.9,0,'#f3dfa8']]),n=g.attributes.position.count,a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=i<108?1:0;g.setAttribute('aTint',new T.BufferAttribute(a,1));return g}
+export function lantern(g,x,y,z,s=1,c='#ff8a4a'){add(g,cyl(.3*s,.3*s,.7*s,6),G(c,1.55),x,y,z);add(g,cyl(.38*s,.38*s,.12*s,6),C(PAL.roof2),x,y+.4*s,z);add(g,cyl(.38*s,.38*s,.12*s,6),C(PAL.roof2),x,y-.4*s,z)}
+
+/* ---------- buildings: origin on the ground, front faces +Z ---------- */
+export function temple(g,{w=14,d=10,h=6,steps=3,tiers=1,banner=1}={}){for(let i=0;i<steps;i++)add(g,box(w+3-i*1,.6+(i?0:4),d+3-i*1),C(i%2?PAL.stone:PAL.stone2),0,.3+i*.6-(i?0:2),0);const y=steps*.6;
+ add(g,box(w-3.4,h,d-3),C('#e8dccf'),0,y+h/2,-.4);add(g,box(3,h*.68,.3),C('#8a2f3a'),0,y+h*.34,d/2-1.85);add(g,box(2.3,h*.6,.32),G('#ffb060',1.3),0,y+h*.31,d/2-1.82);
+ const n=Math.max(4,Math.round(w/3));for(let i=0;i<n;i++){const x=-w/2+.6+i*(w-1.2)/(n-1);column(g,h,x,d/2-.6,.42,{y,c:PAL.coral});if(i==0||i==n-1)column(g,h,x,-d/2+.6,.42,{y,c:PAL.coral})}
+ let W=w+2.4,D=d+2.4,Y=y+h+.7;for(let t=0;t<tiers;t++){roof(g,W,D,2.6+w*.06,Y);Y+=(2.6+w*.06)*.62;if(t<tiers-1){add(g,box(W*.52,2.6,D*.52),C(PAL.stone),0,Y+.9,0);for(let i=0;i<4;i++)add(g,box(.7,1,.1),G('#ffb060',1.3),(i-1.5)*W*.115,Y+1,D*.262);Y+=2.1;W*.0;W*=.74;D*=.74}}finial(g,Y+(2.6+w*.06)*.36,1+w*.03);
+ if(banner)for(const q of[-1,1]){const m=add(g,bannerGeo(1.3,h*.8),cloth(),q*(w/2-2.3),y+h*.95,d/2-.15);m.castShadow=false}}
+export function pagoda(g,n=4,w=7,fh=2.9){add(g,box(w+2,1+5,w+2),C(PAL.stone2),0,.5-2.5,0);let y=1,k=w;for(let i=0;i<n;i++){add(g,box(k*.72,fh,k*.72),C(i%2?'#f0e4d8':PAL.stone),0,y+fh/2,0);for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){add(g,box(a?.12:k*.22,fh*.5,b?.12:k*.22),G('#ffb060',1.25),a*k*.365,y+fh*.48,b*k*.365)}for(const a of[-1,1])for(const b of[-1,1])add(g,box(.32,fh,.32),C(PAL.coral),a*k*.37,y+fh/2,b*k*.37);y+=fh;roof(g,k*1.28,k*1.28,1.5,y,0,0,i%2?PAL.roof2:PAL.roof);y+=.75;k*=.84}finial(g,y+.7,1.3)}
+export function gate(g,half,h,{beam=1.1,c=PAL.coral}={}){for(const q of[-1,1]){add(g,cyl(.62,.78,h,8),C(c),q*half,h/2,0);add(g,cyl(1.05,1.2,1.2,8),C(PAL.stone2),q*half,.4,0);add(g,cyl(.8,.8,.3,8),C(PAL.gold),q*half,h-1.6,0)}
+ add(g,box(half*2+3.4,beam*.7,1),C(c),0,h-2.1,0);const n=8;for(let i=0;i<n;i++){const u=(i+.5)/n*2-1,L=(half*2+7)/n;add(g,box(L+.15,beam,1.7),C(PAL.roof),u*(half+3.5),h+.55+u*u*1.3,0,0,0,u*.34);add(g,box(L+.15,.3,1.2),C(PAL.gold),u*(half+3.5),h-.12+u*u*1.3,0,0,0,u*.34)}}
+// tower that straddles the road; the rotor itself is a hazard model
+export function millGate(g,half,hub){for(const q of[-1,1]){add(g,new T.CylinderGeometry(1.5,2.5,hub-3,6),C(PAL.stone),q*(half+1.6),(hub-3)/2,2.6);for(let i=0;i<3;i++)add(g,cyl(2.32-i*.33,2.4-i*.33,.5,6),C(i%2?PAL.roof:PAL.coral),q*(half+1.6),1.6+i*3,2.6);add(g,box(.9,1.3,.2),G('#ffb060',1.3),q*(half+1.6),6,4.4);add(g,new T.CylinderGeometry(.6,12.4,.1,4),C(PAL.stone),0,-99,0)}
+ add(g,box(half*2+6,2.6,4),C(PAL.stone),0,hub-1.8,2.8);add(g,box(half*2+6.4,.5,4.4),C(PAL.coral),0,hub-3.2,2.8);add(g,box(half*2+6.4,.4,4.4),C(PAL.gold),0,hub-.4,2.8);add(g,box(8,5,4.4),C(PAL.stone2),0,hub+1.8,3);for(let i=0;i<3;i++)add(g,box(1,1.6,.2),G('#ffb060',1.3),(i-1)*2.4,hub+2.4,.75);roof(g,12,8,4.4,hub+4.3,0,3);finial(g,hub+8.2,1.4,0,3);add(g,cyl(.5,.5,3,8),C('#5a3a3a'),0,hub,.3,L90)}
+export function sailGeo(L=12){const g=new T.Group();add(g,cyl(1,1,.9,10),C(PAL.gold),0,0,0,L90);for(let i=0;i<4;i++){const b=new T.Group();b.rotation.z=i*L90;g.add(b);add(b,box(.34,L,.3),C('#8a4a38'),0,L/2,0);add(b,box(2.7,L*.72,.1),C(i%2?'#fff4e4':PAL.coral),1.45,L*.62,.06);for(let k=0;k<5;k++)add(b,box(3,.16,.2),C('#8a4a38'),1.45,L*(.27+k*.175),-.02);add(b,box(3.1,.7,.24),C(PAL.gold),1.45,L-.35,0)}return merge(g)}
+export function fanGeo(){const g=new T.Group();add(g,new T.SphereGeometry(.2,8,5),C(PAL.gold),0,0,.05);for(let i=0;i<6;i++){const b=new T.Group();b.rotation.z=i*Math.PI/3;g.add(b);add(b,box(.3,.78,.03),C(i%2?'#fff4e4':PAL.coral),.06,.55,0,0,.5)}return merge(g)}
+
+/* ---------- islands under and around the road ---------- */
+// underside + rim colours, from the lip down
+export const STRATA=['#a98a63','#ead9c4','#d3b9ad','#e6d0bd','#b99bab','#a088b4','#8a78b0','#7f74b4'];
+// small free-standing island for the distance: one merged group, top at y=0
+export function islet(g,r,{temple:tp=1,trees=3}={}){const A=13,o=rr(0,60),P=[],K=[],c=new T.Color(),rows=[[0,.5],[.86,.25],[1,-.2],[1,-.9],[.84,-r*.22],[.62,-r*.5],[.36,-r*.85],[.1,-r*1.25]],col=['#92cf62','#83c25a','#a98a63',...STRATA.slice(1)],pt=(i,j)=>{const a=(i%A)/A*6.283,n=.72+.55*vn(Math.cos(a)*1.4+o,Math.sin(a)*1.4+o+j*.13);return[Math.cos(a)*r*rows[j][0]*n,rows[j][1]*(j>3?.75+.5*vn(i%A*.9+o,j*2):1),Math.sin(a)*r*rows[j][0]*n]};
+ for(let j=0;j<rows.length-1;j++)for(let i=0;i<A;i++){const a=pt(i,j),b=pt(i+1,j),d=pt(i,j+1),e=pt(i+1,j+1);for(const t of[[a,b,d],[b,e,d]]){c.set(col[j]).multiplyScalar(rr(.92,1.08));for(const v of t){P.push(...v);K.push(c.r,c.g,c.b)}}}
+ add(g,tris(P,null,K),matte());for(let i=0;i<trees;i++){const a=rr(0,6.28),q=r*rr(.35,.6);add(g,rock(r*.13+.8,.8,0),C(['#ff9fc0','#ffb9d0','#7cc45e'][i%3]),Math.cos(a)*q,r*.1+1,Math.sin(a)*q)}
+ if(tp){const h=new T.Group();h.scale.setScalar(Math.min(1.5,r/13));h.rotation.y=rr(0,6);g.add(h);tp>1?pagoda(h,3+(R()*2|0),6):temple(h,{w:10,d:8,h:4.6,banner:0})}}
+// puff of cloud: 5 squashed spheres
+export function puffGeo(){const L=[];for(let i=0;i<4;i++){const g=new T.IcosahedronGeometry(1,1),p=g.attributes.position,x=[0,1.25,-1.3,.2][i],y=[.1,-.12,-.08,.42,.3][i],z=[0,.3,.1,-.5,.5][i],r=[1.05,.78,.82,.75,.7][i];for(let k=0;k<p.count;k++){const Y=p.getY(k)*r+y;p.setXYZ(k,p.getX(k)*r+x,Y<-.45?-.45+(Y+.45)*.25:Y,p.getZ(k)*r+z)}L.push(g)}
+ const g=new T.Group();for(const q of L)add(g,q,C('#fff'));const o=merge(g),p=o.attributes.position,c=o.attributes.color;o.computeVertexNormals();
+ for(let k=0;k<p.count;k++){const v=.8+.2*Math.min(1,Math.max(0,(p.getY(k)+.5)/1.1));c.setXYZ(k,v,v*.98+.01,Math.min(1,v*.95+.08))}
+ // smooth normals from the nearest sphere centre
+ const N=o.attributes.normal,ctr=[[0,.1,0,1.05],[1.25,-.12,.3,.78],[-1.3,-.08,.1,.82],[.2,.42,-.5,.75]];const per=p.count/4;for(let k=0;k<p.count;k++){const q=ctr[k/per|0],n=V(p.getX(k)-q[0],p.getY(k)-q[1],p.getZ(k)-q[2]).normalize();N.setXYZ(k,n.x,n.y,n.z)}return o}
+// the endless cloud floor: displaced grid that follows the camera, lit billows, fades into the horizon colour
+export function cloudSea(sky,y){const g=new T.PlaneGeometry(1700,1700,64,64);g.rotateX(-L90);const u={...sky,uT,uStorm,uFlash};
+ const m=new T.Mesh(g,new T.ShaderMaterial({uniforms:u,vertexShader:`uniform float uT;varying vec3 w;varying float hh;${NOISE}void main(){w=(modelMatrix*vec4(position,1.)).xyz;vec2 p=w.xz*.017+uT*.006;hh=n2(p)*.62+n2(p*2.3+5.)*.38;w.y+=pow(hh,1.4)*19.-6.;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+ fragmentShader:`uniform float uStorm,uFlash,uT;varying vec3 w;varying float hh;${NOISE}${SKY}void main(){float t=length(cameraPosition-w);vec2 q=floor(w.xz*1.2)/1.2,p=q*.03+uT*.01;float f=fb(p),l=clamp((f-fb(p+sunD.xz*.32))*3.2+.5,0.,1.);
+ vec3 lit=mix(vec3(1.12,1.04,.98),vec3(.36,.38,.5),uStorm),sh=mix(vec3(.5,.62,.93),vec3(.1,.11,.22),uStorm);vec3 c=mix(sh,lit,clamp(l*.62+hh*.62-.05,0.,1.));c=mix(c,lit*1.06,smoothstep(.6,.95,f+hh*.35)*.5);
+ c+=vec3(.55,.6,1.)*uFlash*smoothstep(.55,.8,n2(q*.008+floor(uT*3.)));vec3 V=normalize(w-cameraPosition);c=mix(c,sky(normalize(vec3(V.x,.02,V.z))),1.-exp(-pow(t*.0021,2.2)));gl_FragColor=vec4(c,1.);}`}));m.position.y=y;m.frustumCulled=false;return m}
+// falling water: uv.x across, uv.y metres down. alpha tested so it needs no sorting
+export const waterMat=()=>memo('water',()=>new T.ShaderMaterial({uniforms:{uT,uStorm},side:T.DoubleSide,vertexShader:`varying vec2 v;varying float d;uniform float uT;void main(){v=uv;vec3 p=position;p.xz+=sin(uT*3.+uv.y*.5+uv.x*5.)*.08;vec4 q=modelViewMatrix*vec4(p,1.);d=-q.z;gl_Position=projectionMatrix*q;}`,
+ fragmentShader:`varying vec2 v;varying float d;uniform float uT,uStorm;${NOISE}void main(){vec2 p=vec2(floor(v.x*22.)/22.,floor((v.y-uT*9.)*3.)/3.);float n=n2(vec2(p.x*13.,p.y*.32)),m=n2(vec2(p.x*30.+7.,p.y*.7+uT));float e=min(v.x,1.-v.x);if(n*.6+m*.25+smoothstep(0.,.3,e)<.42+smoothstep(20.,44.,v.y)*.35)discard;
+ vec3 c=mix(vec3(.30,.70,.92),vec3(1.05,1.12,1.15),smoothstep(.3,.72,n*.65+m*.4));c=mix(c,vec3(.86,.93,1.),smoothstep(6.,34.,v.y)*.7);c*=mix(1.,.42,uStorm);c=mix(c,mix(vec3(.80,.90,1.),vec3(.25,.27,.4),uStorm),1.-exp(-d*.0019));gl_FragColor=vec4(c,1.);}`}));
+// strip of water between points [Vector3...] of width w across direction a
+export function fallGeo(path,a,w,v0=0){const P=[],U=[],h=a.clone().multiplyScalar(w/2);let v=v0;for(let i=0;i<path.length-1;i++){const p=path[i],q=path[i+1],n=v+p.distanceTo(q);const A=p.clone().sub(h),B=p.clone().add(h),D=q.clone().sub(h),E=q.clone().add(h);P.push(...A,...D,...B,...B,...D,...E);U.push(0,v,0,n,1,v,1,v,0,n,1,n);v=n}return tris(P,U)}
+
+/* ---------- the Loftback: a drifting sky giant with a shrine garden on its back (faces -Z, ~34 m long) ---------- */
+export function beastGeo(){const P=[],K=[],c=new T.Color(),S=[[-15,1.6,1.2],[-13.5,3.6,2.5],[-10,5.2,3.6],[-5,6,4.1],[0,5.6,3.8],[5,4.2,3],[10,2.5,2],[14,1.3,1.2],[17,.6,.6]],n=12,pt=(i,k)=>{const[z,w,h]=S[i],a=k/n*6.283,s=Math.sin(a),q=Math.cos(a);return[s*w,q*h*(q<0?.8:1)+(i<2?-.4:0)+Math.max(0,z)*.05,z]},push=(t,q)=>{c.set(q).multiplyScalar(rr(.93,1.07));for(const v of t){P.push(...v);K.push(c.r,c.g,c.b)}};
+ for(let i=0;i<S.length-1;i++)for(let k=0;k<n;k++){const a=pt(i,k),b=pt(i,k+1),d=pt(i+1,k),e=pt(i+1,k+1),m=(k+.5)/n,bel=m>.33&&m<.67,q=bel?(k%2?'#fff0d8':'#f6dcc0'):m>.24&&m<.76?'#36b7c4':(i+k)%3?'#1f7fb4':'#2a93c0';push([a,d,b],q);push([b,d,e],q)}
+ push([pt(0,0),pt(0,4),pt(0,8)],'#1f7fb4');for(let k=0;k<n;k++)push([pt(0,k),pt(0,k+1),[0,0,-16]],k>3&&k<8?'#fff0d8':'#2a93c0');
+ // two pairs of broad fins and a split ribbon tail
+ for(const q of[-1,1]){const fin=(z,L,w,y)=>{const m=6,A=u=>[q*(4+u*L),y-.6*Math.sin(u*3),z-w*.45+u*u*w*.9],B=u=>[q*(4+u*L),y-.6*Math.sin(u*3)-.2,z+w*(.55-.1*u)+u*u*w*.55];for(let i=0;i<m;i++){const u=i/m,v=(i+1)/m;push([A(u),A(v),B(u)],i%2?'#2a93c0':'#36b7c4');push([B(u),A(v),B(v)],i>3?'#ffb04a':'#1f7fb4')}};fin(-5,15,8,0);fin(6,8,4.5,.4);
+  for(let i=0;i<5;i++){const u=i/5,v=(i+1)/5,A=(t,s)=>[q*(.3+t*t*6)+s*(1.5-t)*.9,1+t*1.5,16+t*12];push([A(u,-1),A(v,-1),A(u,1)],i%2?'#ff7a5c':'#ffb04a');push([A(u,1),A(v,-1),A(v,1)],i%2?'#ff7a5c':'#ffb04a')}
+  push([[q*3.3,.4,-13.2],[q*3.7,1.5,-12.4],[q*3.95,.4,-11.8]],'#ffffff');push([[q*3.5,.5,-12.9],[q*3.85,1.15,-12.5],[q*4,.5,-12.1]],'#1a1a34')
+  for(let i=0;i<4;i++){const A=t=>[q*(2.4+t*2.5),-1-t*2.4+t*t*1.5,-14-t*6];const u=i/4,v=(i+1)/4,a=A(u),b=A(v);push([a,b,[b[0],b[1]+.35,b[2]]],'#ffd86a');push([a,[b[0],b[1]+.35,b[2]],[a[0],a[1]+.35,a[2]]],'#ffd86a')}}
+ const g=new T.Group();add(g,tris(P,null,K),matte());const d=new T.Group();d.position.set(0,3.7,-2);g.add(d);add(d,rock(3.4,.32),C('#86c65a'),0,0,0);temple(d,{w:4,d:3.4,h:2.2,steps:1,banner:0});for(const[x,z]of[[2.6,1.8],[-2.7,1.2],[2,-2.6],[-1.6,3.4]])add(d,rock(1.1,.8,0),C('#ff9fc0'),x,1.5,z);
+ const t=[];g.traverse(o=>{if(o.isMesh&&o.material.isMeshBasicMaterial)t.push(o)});for(const o of t)o.material=C('#ffcf8a');return merge(g)}
+export function kiteGeo(k){const g=new T.Group(),q=(p,c)=>add(g,tris(p),C(c)),a=['#f0503f','#1fb5b0','#ffc23c','#ff8fb8'][k%4],b=['#ffe0a0','#fff4e4','#f0503f','#8a5ad0'][k%4];q([0,1.7,0,-1.3,0,.1,0,0,.3],a);q([0,1.7,0,0,0,.3,1.3,0,.1],b);q([0,-1.9,0,0,0,.3,-1.3,0,.1],b);q([0,-1.9,0,1.3,0,.1,0,0,.3],a);for(let i=0;i<6;i++){const y=-2.1-i*.75;q([-.45,y+.3,0,.45,y-.3,0,.45,y+.3,0],i%2?a:b);q([-.45,y+.3,0,-.45,y-.3,0,.45,y-.3,0],i%2?a:b);q([-.05,y+.4,0,-.05,y-.4,0,.05,y,0],'#fff4e4')}return merge(g)}
+
+/* ---------- painted boards ---------- */
+const ROWS={start:[0,40],chev:[40,28],ad1:[68,28],ad2:[96,28],ad3:[124,28],warn:[152,28],bell:[180,28]};
+export function signs(){const t=tex(256,208,g=>{const line=(k,bg,fg,s,f=20)=>{const[y,h]=ROWS[k];g.fillStyle=bg;g.fillRect(0,y,256,h);g.fillStyle=fg;g.font=`900 ${f}px "DejaVu Sans Mono",monospace`;g.textAlign='center';g.textBaseline='middle';g.fillText(s,128,y+h/2+1);if(k!='start'){g.strokeStyle=fg;g.lineWidth=2;g.strokeRect(2,y+2,252,h-4)}};
+  line('start','#0f8f98','#fff6d8','CLOUDBREAK',27);for(let i=0;i<32;i++)for(let j=0;j<5;j++)if(i<4||i>27){g.fillStyle=(i+j)%2?'#fff':'#2a1c40';g.fillRect(i*8,j*8,8,8)}
+  line('ad1','#f0503f','#ffe9b0','KITE DAY!',20);line('ad2','#fff0d0','#17808c','NIMBUS TEA',20);line('ad3','#ffc23c','#7a2a4a','UPDRAFT TYRES',18);line('bell','#7a2a4a','#ffd86a','BELL SHRINE',20);
+  let[y]=ROWS.chev;g.fillStyle='#fff6e4';g.fillRect(0,y,256,28);g.fillStyle='#e8322e';for(let i=0;i<4;i++){const x=i*64+18;for(let r=0;r<28;r++){const o=Math.abs(r-14);g.fillRect(x+o,y+r,20,1)}}
+  [y]=ROWS.warn;g.fillStyle='#ffc23c';g.fillRect(0,y,256,28);g.fillStyle='#2a1c40';for(let i=-1;i<9;i++)for(let r=0;r<28;r++)g.fillRect(i*32+r,y+r,16,1)});
+ t.wrapS=t.wrapT=T.ClampToEdgeWrapping;return std('#fff',{map:t,emissiveMap:t,emissive:'#fff',emissiveIntensity:.25,roughness:.6})}
+export const signGeo=(k,w,h,u0=0,u1=1)=>{const g=new T.PlaneGeometry(w,h),u=g.attributes.uv,[y,q]=ROWS[k];for(let i=0;i<4;i++)u.setXY(i,u.getX(i)?u1:u0,1-(y+(u.getY(i)?.5:q-.5))/208);return g};
+
+/* ---------- petals (calm) that turn into driven rain (storm); wraps around the player, one draw call ---------- */
+export function petals(n=260){const g=new T.BufferGeometry(),P=[],K=[];for(let i=0;i<n;i++){P.push(R()*56,R()*26,R()*56);const c=new T.Color(['#ff9fc0','#ffd3e0','#ffffff','#ffb9d0'][i%4]);K.push(c.r,c.g,c.b)}g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(K,3));
+ const m=new T.Points(g,new T.ShaderMaterial({uniforms:{uWind,uP,uT,uStorm,uPx:PX},vertexColors:true,vertexShader:`uniform float uPx,uWind,uT,uStorm;uniform vec3 uP;varying vec3 c;void main(){vec3 b=vec3(56.,26.,56.),d=vec3(uWind*1.7,-uWind*.9,uWind*.8);vec3 p=mod(position+d-uP,b)-b*.5+uP;p.y+=6.;p.x+=sin(uT*1.7+position.z)*.6;c=mix(color,vec3(.75,.85,1.),uStorm*.6);vec4 q=modelViewMatrix*vec4(p,1.);gl_PointSize=uPx*(clamp(46./-q.z,1.,4.));gl_Position=projectionMatrix*q;}`,fragmentShader:`varying vec3 c;void main(){gl_FragColor=vec4(c,1.);}`}));m.frustumCulled=false;return m}

@@ -1,0 +1,54 @@
+# Racers: how the pieces fit
+
+racer = **driver** + **vehicle** + **skin**, built into ONE skinned mesh by `racers.js`. Any driver works with any vehicle, seated or standing.
+
+## Adding a racer
+1. Create `src/racers/<id>.js` exporting `info`, `driver`, `vehicle` and (optional) `skins`.
+2. Register it in `src/racers/extra.js` (the ONLY shared file you touch): `import * as raptor from './raptor.js'; export const EXTRA=[raptor];`
+3. NPCs: in `extra.js` replace the null line with `export {createNpc,npcPortrait} from './npc.js';`
+
+Until a module is listed there (with info+driver+vehicle) nothing else changes, so the game keeps working. RACERS, DRIVERS, SKINS, VEHICLES pick everything up.
+
+```js
+import {M,blob,lathe,tube,leaf} from './sculpt.js';import {eye,oval,FACE} from './paint.js';
+import {both,wheels,steering,arms,mitt,cockpit,light,lamp} from './kit.js';
+const PAL={SKIN:'#5fc84a',RED:'#e0302a'};                         // colours a skin may override through skin.pal / skin.tint
+export const info={id:'raptor',name:'..',tag:'kart name',color:'#5fc84a',accent:'#ffd23e',stats:{speed:4,accel:3,handling:3,weight:3},bio:'<=70 chars'}; // stats total 13
+export const driver={id:'raptor',boostFace:FACE.angry,
+ rig:{neck:[.4,0],shoulder:[.23,.29,-.04],armLen:.235,sw:[.22,-.44],headTop:1.27},   // see below
+ standH:.4,                                                        // hip height above the deck on a hoverboard
+ legs:o=>{const P={...PAL,...o.s.pal};return{mat:M.soft(P.SKIN),foot:M.soft(P.SKIN),w:.13,r:.085}}, // only used on boards; null = none
+ driver(b,o){const P={...PAL,...o.s.pal};                          // origin here = SEAT ORIGIN
+  const face=b.faces(48,40,(g,f)=>{ /* draw expression f (FACE.*) on 48x40 px */ });
+  b.part(lathe([[.2,-.06],[.27,.02],[.22,.27],[.15,.38]],12),M.soft(P.RED),'torso');
+  arms(b,{r:[.085,.07],mat:M.soft(P.SKIN),hand:mitt(b,M.soft(P.SKIN))});
+  b.at(0,.75,-.04,()=>b.part(blob(.4,.36,.38,18,12),M.soft(P.SKIN,{d:{r:face,side:'z-',c:[0,0],s:[.8,.66],ch:1}}),'head'));
+  if(o.skin=='pirate'){ /* extra parts for that skin */ }},
+ init(r){}, event(r,name){}, tick(r,dt,state,t){}, idle(r,P,t){}, taunt(r,P,u,k){}, win(r,P,t,f){} };   // all optional
+export const vehicle={id:'raptor_kart',kind:'kart',blurb:'<=60 chars',stats:{speed:1,accel:0,handling:0,offroad:-1},   // sum 0
+ seat:[0,.68,.14],                                                 // where the seat origin goes, metres from the ground under the kart
+ wheels:[{x:.74,z:-1,r:.31,w:.28},{x:.8,z:.8,r:.38,w:.36}],        // front, rear (r also = axle height)
+ exh:[.4,.5,1.5],                                                  // right exhaust mouth (left mirrored) or {L:[..],R:[..]}
+ engine:{f:40,a:.007},                                             // idle shake: rate, size
+ vehicle(b,o){const P={...PAL,...o.tint}; /* origin here = ground under the kart */ wheels(b,{rim:P.RED});steering(b,{hub:P.RED}); },
+ init(r){}, event(r,name){}, tick(r,dt,state,t){} };
+export const skins=[{id:'classic',name:'Classic',rarity:0},{id:'pirate',name:'..',rarity:1,pal:{SKIN:'#..'},tint:{RED:'#..'}}];  // rarities 0,1,2,3,4
+```
+A racer's own kart gets name = `info.tag`, owner and rarity 0 automatically.
+
+## Rules
+- Forward is -Z, right is +X, up +Y. ~2.9 m long, ~1.9 m wide. Budget: driver <=3.5k tris, vehicle <=4k (9k together is the hard limit).
+- SEAT ORIGIN = hip point, level with the cockpit rim. Torso from about y -.06 to +.4, head centre about y +.75, z -.04, head radius ~.4, top at `headTop`. Anything lower than y -.1 may poke through other vehicles.
+- `rig` (seat space): `torso:[y,z]` lean pivot, default [0,.06]; `neck:[y,z]`; `shoulder:[x,y,z]`; `armLen` upper = lower arm; `sw:[y,z]` steering-wheel hub, stay near [.24,-.46]; `swR`; `pole:[out,up,back]` elbow direction; `headTop:y`.
+- Ready-made bones. Driver: `torso head armL/R foreL/R` (+ `legL/R shinL/R footL/R` when `o.stand`). Vehicle: `chassis spin wheel0-3 roll0-3 swheel`. Add your own with `b.bone(name,parent,x,y,z)`.
+- **Bone names must be unique across driver AND every vehicle.** Prefix yours: driver `raptor_tail0`, vehicle `rv_flag`.
+- Driver parts attach to driver bones only (never `chassis`/`swheel`), except things that must stay put under the character. Never touch vehicle bones from a driver hook or the other way round: the other half may be a different one. `o.stand` is true on boards (no `swheel` then).
+- `opt` = {s: skin object, skin: skin id, stand, vehicle: id, racer: id, tint (own kart only, else null), quality}.
+- Springy bits: `b.meta.chains.push({bones:[..],w:12,zeta:.3,wind,droop,gx,gy,gz,gh,flap:[amp,freq,side],sway:[amp,freq]})`. Rotation is x (+ = tips toward the ground behind) and z. `q:1|-1` makes it a sideways-pointing appendage. See axo.js (gills, scarf), rac.js (tail).
+- `arms`, `steering`, `wheels`, `cockpit`, `light` (rear), `lamp` (front) are in kit.js. `M.*` materials: paint matte soft chrome dark gloss glow; options r rough, m metal, k crease angle (0 flat), e glow, ao, ch (2 brake light, 3 boost glow), d decals, c colour or fn(x,y,z,nx,ny,nz,ring,strip).
+- Decals: `b.decal(w,h,draw)` then `d:{r,side:'z-'|'z+'|'x+'|'x-'|'y+'|'y-front',c:centre,s:size}` in the piece's own space. One 256x256 atlas is shared by driver+vehicle; keep each half under ~110 rows of it (a warning prints if it overflows). Whole pixels only.
+- Pose hooks: `idle` (menu), `taunt`, `win` edit P: lean pitch twist lift, hy hp hr (head yaw/pitch/roll), face; arms through `r.reach(0|1, weight, out, up, fwd)` in arm lengths. `r.f` = current face, `r.E` = accelerations, `r.sp.*` = springs, `r.x` = your scratch space, `r.t` = clock. Import `Spring` from rig.js.
+- NPCs: use `Builder` from sculpt.js + `racerMaterial(atlas)`, or reuse Rig; see `vehiclePortraitScene` in racers.js for the smallest full example.
+
+## Check it
+`python3 dev/shot.py dev/racers.js /tmp/out 'close("raptor",0.5)'`, also `lineup('front'|'chase')`, `back()`, `faces(id)`, `sheet(id,'drift'|'boost'|'hit'|'win'|'idle'|...)`, `stats()`, `fuzz()`.

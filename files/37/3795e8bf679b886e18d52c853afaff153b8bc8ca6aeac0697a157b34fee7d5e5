@@ -1,0 +1,50 @@
+// The tornado of Eye of the Storm. Nested shells of torn cloud that turn at different speeds, a skirt of dirt, a wheel of storm cloud above, and everything it has picked up.
+// set({x,z,base,wide,eye,k}): where it stands, how thick it is at the ground, how wide at the top, how far the middle of the cloud has opened, how much of it there is
+import {T,std} from '../util.js';import {blob,bev,torus} from '../shapes.js';import {Geo,tintMat,crowdMat} from './mapkit.js';import * as MB from '../mobs.js';
+export const TALL=430,TAU=Math.PI*2;
+const NOISE=`float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`;
+/** the same bend the shader gives it, for things that ride along */
+export const axis=(y,t,U)=>{const v=y/TALL,q=(1-U.uEye.value*.92)*v*v;return[Math.sin(v*3.2+t*.42)*46*q+Math.sin(t*.9+v*8)*5*q,Math.cos(v*2.6+t*.35)*38*q]};
+export const radius=(y,U)=>{const v=y/TALL,s=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};return U.uB.value*(1.12-.3*s(v/.1)+.9*v)+U.uW.value*v**2.3};
+export function twister(scene,uT,FU){
+ const U={uT,...FU,uB:{value:16},uW:{value:150},uEye:{value:0},uK:{value:1},uL:{value:new T.Color('#e8cf90')},uD:{value:new T.Color('#3b3f38')},uM:{value:new T.Color('#8b8468')},uIn:{value:0}},G=new T.Group();scene.add(G);
+ const RAD=`float R(float v){return uB*(1.12-.3*smoothstep(0.,.1,v)+.9*v)+uW*pow(v,2.3);} vec2 AX(float v){float q=(1.-uEye*.92)*v*v;return vec2(sin(v*3.2+uT*.42)*46.*q+sin(uT*.9+v*8.)*5.*q,cos(v*2.6+uT*.35)*38.*q);}`;
+ const shell=(k,spin,a0,torn,order)=>{const g=new T.CylinderGeometry(1,1,1,56,34,true),m=new T.ShaderMaterial({uniforms:{...U},transparent:true,depthWrite:false,side:T.DoubleSide,
+  vertexShader:`uniform float uT,uB,uW,uEye;varying vec3 vN;varying float v,d;varying vec2 c;varying vec3 W;${RAD}${NOISE}
+  void main(){v=position.y+.5;v=v*v*.35+v*.65;c=normalize(position.xz);float r=R(v)*${k.toFixed(2)};float w=n3(vec3(c*2.2,v*7.-uT*.5))-.5;r*=1.+w*.2;vec2 o=AX(v);vec3 p=vec3(c.x*r+o.x,v*${TALL}.,c.y*r+o.y);vN=normalize(vec3(c.x,-.35,c.y));vec4 q=modelMatrix*vec4(p,1.);W=q.xyz;q=viewMatrix*q;d=-q.z;gl_Position=projectionMatrix*q;}`,
+  fragmentShader:`uniform float uT,uK,uEye,uIn,fd;uniform vec3 fc,uL,uD,uM;varying vec3 vN,W;varying float v,d;varying vec2 c;${NOISE}
+  void main(){float a=uT*${spin.toFixed(2)}*(1.4-.7*v),C=cos(a),S=sin(a);vec2 q=mat2(C,-S,S,C)*c;float h=v*${TALL}.;
+   float f=n3(vec3(q*3.1,h*.022-uT*.35))*.55+n3(vec3(q*7.5,h*.06-uT*.7))*.3+n3(vec3(q*17.,h*mix(.13,.05,uIn)-uT))*.15;
+   float band=n3(vec3(q*1.6+h*.004,h*.045-uT*.2));
+   vec3 V=normalize(cameraPosition-W);float face=abs(dot(V,normalize(vec3(c.x,0.,c.y))));
+   float sun=.5+.5*dot(normalize(vec3(c.x,0.,c.y)),normalize(vec3(-.75,0.,.65)));if(!gl_FrontFacing)sun=mix(sun,.62,.6);
+   vec3 o=mix(uD,uM,smoothstep(.28,.62,f*.7+band*.3));o=mix(o,uL,smoothstep(.45,.95,sun*(.55+.75*f))*mix(.8,.12+.75*smoothstep(.08,.55,v),uIn));o*=.82+.3*smoothstep(.3,.7,band);
+   o=mix(o,vec3(.42,.32,.22),(1.-smoothstep(0.,.13,v))*.75);
+   o+=uIn*vec3(1.,.72,.38)*smoothstep(.12,.0,abs(fract(f*3.+h*.004)-.5)-.38)*.10;
+   float al=smoothstep(${torn.toFixed(2)},${(torn+.26).toFixed(2)},f+.18*band)*${a0.toFixed(2)};al*=mix(smoothstep(0.,.42,face),1.,.25*uIn);al*=smoothstep(1.,.8,v);al*=smoothstep(3.,26.,d);
+   o=mix(o,fc,(1.-exp(-fd*fd*d*d))*.55);gl_FragColor=vec4(o,al*uK);}`});
+  const s=new T.Mesh(g,m);s.frustumCulled=false;s.renderOrder=order;s.castShadow=s.receiveShadow=false;G.add(s);return s};
+ const S=[shell(.8,1.5,1,.02,3),shell(1,2.1,.95,.24,4),shell(1.2,2.7,.85,.4,5)];
+ // dirt thrown up where it touches the ground
+ const dirt=new T.Mesh(new T.CylinderGeometry(1,1,1,48,10,true),new T.ShaderMaterial({uniforms:{...U},transparent:true,depthWrite:false,side:T.DoubleSide,vertexShader:`uniform float uT,uB;varying float v,d;varying vec2 c;${NOISE}void main(){v=position.y+.5;c=normalize(position.xz);float H=26.+uB*.9;float r=uB*(1.25+1.5*pow(1.-v,1.6)+.5*v)*(1.+.3*(n3(vec3(c*3.,v*3.-uT))-.5));vec4 q=viewMatrix*modelMatrix*vec4(c.x*r,v*H-2.,c.y*r,1.);d=-q.z;gl_Position=projectionMatrix*q;}`,fragmentShader:`uniform float uT,uK,uIn,fd;uniform vec3 fc;varying float v,d;varying vec2 c;${NOISE}void main(){float a=uT*2.4,C=cos(a),S=sin(a);vec2 q=mat2(C,-S,S,C)*c;float f=n3(vec3(q*4.,v*3.-uT*.8))*.6+n3(vec3(q*11.,v*7.-uT*1.6))*.4;vec3 o=mix(vec3(.36,.27,.18),vec3(.78,.62,.42),f);o=mix(o,fc,(1.-exp(-fd*fd*d*d))*.5);gl_FragColor=vec4(o,smoothstep(.34,.66,f)*(1.-v)*smoothstep(0.,.1,v)*.9*uK*smoothstep(4.,30.,d));}`}));dirt.frustumCulled=false;dirt.renderOrder=6;G.add(dirt);
+ // the wheel of cloud it hangs from
+ const lid=new T.Mesh(new T.RingGeometry(1,1150,72,22).rotateX(Math.PI/2),new T.ShaderMaterial({uniforms:{...U},transparent:true,depthWrite:false,side:T.DoubleSide,vertexShader:`uniform float uT,uW;varying vec2 p;varying float d;${NOISE}void main(){p=position.xz;float r=length(p);vec3 q=position;q.y=${TALL-34}.+46.*smoothstep(0.,520.,r)-60.*exp(-r*r/36000.)+24.*(n3(vec3(p*.008,uT*.05))-.5);vec4 w=viewMatrix*modelMatrix*vec4(q,1.);d=-w.z;gl_Position=projectionMatrix*w;}`,
+  fragmentShader:`uniform float uT,uK,uEye,uW;uniform vec3 fc,uL,uD,uM;varying vec2 p;varying float d;${NOISE}void main(){float r=length(p),a=uT*.05+1500./(r+260.)-uT*.35*exp(-r*.006),C=cos(a),S=sin(a);vec2 q=mat2(C,-S,S,C)*p;float f=n3(vec3(q*.011,uT*.04))*.5+n3(vec3(q*.027,uT*.07))*.32+n3(vec3(q*.07,uT*.1))*.18;
+  vec3 o=mix(uD*.8,uM*.9,smoothstep(.3,.7,f));float rim=smoothstep(760.,1080.,r);o=mix(o,uL,rim*.75*smoothstep(.35,.7,f));
+  float g1=pow(max(0.,sin(uT*.55+n3(vec3(floor(p/170.),1.))*40.)),14.);o+=vec3(.62,.72,.9)*g1*.30*smoothstep(.42,.75,f);
+  float al=smoothstep(1130.,820.,r+f*160.)*(.90+.1*f);al*=mix(1.,smoothstep(120.,215.,r+40.*(f-.5)),uEye);gl_FragColor=vec4(o,al*min(1.,uK*1.2));}`}));lid.frustumCulled=false;lid.renderOrder=2;G.add(lid);
+ /* ---- what it carries ---- */
+ const cv=(g,c,x=0,y=0,z=0,a=0,b=0,e=0)=>{const q=g.index?g.toNonIndexed():g;q.computeVertexNormals();return[q,c,x,y,z,a,b,e]},mk=fn=>{const g=new Geo();fn((q,c,...r)=>g.part(...cv(q,c,...r)));return g.done()},mat=tintMat();
+ const box=(x,y,z)=>new T.BoxGeometry(x,y,z),D=[],O=new T.Object3D(),Cc=new T.Color();let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+ const add=(geo,n,cols,size,m=mat,near=.25)=>{const I=new T.InstancedMesh(geo,m,n);I.frustumCulled=false;I.castShadow=false;for(let i=0;i<n;i++)I.setColorAt(i,Cc.set(cols[i%cols.length]));G.add(I);D.push({I,n,q:[...Array(n)].map(()=>({a:rnd()*TAU,h:.02+rnd()**1.5*.62,r:rnd(),w:.75+rnd()*.7,s:size*(.75+rnd()*.6),x:rnd()*TAU,in:rnd()<near}))})};
+ add(mk(p=>{p(box(.35,.12,3.4),'#ff0000');p(box(.36,.13,.3),'#fff0d0',0,0,1.2)}),110,['#b8824a','#c8402e','#e8d8b8','#8a6a4a'],1);
+ add(mk(p=>{p(new T.CylinderGeometry(1.2,1.2,1.7,12),'#e0b04a',0,0,0,0,0,Math.PI/2);for(const q of[-.5,.5])p(new T.CylinderGeometry(1.23,1.23,.1,12),'#a8702a',q,0,0,0,0,Math.PI/2)}),12,['#fff'],1);
+ add(mk(p=>{p(blob(1.1,.62,1.9,10,7,v=>{v.y=Math.max(v.y,-.3)}),'#ff0000',0,.9,0);p(blob(.86,.55,.95,9,6),'#bfe4ee',0,1.45,-.15);for(const x of[-1,1])for(const z of[-1.1,1.1])p(torus(.32,.17,5,9),'#2a2632',x*.95,.42,z,0,Math.PI/2)}),7,['#e8503a','#3a9ac8','#f0c040','#f4ece0','#5aa860'],1.35);
+ add(mk(p=>{p(new T.CylinderGeometry(.09,.09,2.6,5),'#c8c8d0');p(bev(1.9,1.9,.12,.05),'#ff0000',0,1.6,0,0,0,Math.PI/4);p(box(.9,.16,.14),'#3a2a20',0,1.6,.01)}),10,['#ffc83a','#e8503a','#4ab06a'],1);
+ add(mk(p=>{p(new T.CylinderGeometry(.22,.4,3.4,6),'#7a5236');for(const[x,y,z,r]of[[0,2.6,0,1.7],[1.1,2,.3,1.1],[-1,2.2,-.4,1.2]])p(new T.IcosahedronGeometry(r,1),y>2.4?'#7a9a4a':'#64863e',x,y,z);p(new T.ConeGeometry(.7,1.1,5),'#5a3a28',0,-2,0,Math.PI)}),9,['#fff'],1.1);
+ add(MB.geo('sheep',1.9,-1),5,['#ffffff'],1.2,crowdMat(),.6);add(MB.geo('pig',1.7,-1),4,['#ffffff'],1.2,crowdMat(),.6);
+
+ let X=0,Z=0;
+ return{G,U,get pos(){return[X,Z]},set({x,z,base,wide,eye,k}){if(x!=null){X=x;Z=z;G.position.set(x,0,z)}if(base!=null)U.uB.value=base;if(wide!=null)U.uW.value=wide;if(eye!=null)U.uEye.value=eye;if(k!=null)U.uK.value=k},
+  update(t,cam){for(const m of S)m.visible=U.uK.value>.01;for(const{I,n,q}of D){for(let i=0;i<n;i++){const o=q[i],eye=U.uEye.value,y=(eye>.3&&o.in?10:17)+o.h*(eye>.3?230:300)+Math.sin(t*.7*o.w+o.x)*7,R=radius(y,U),A=axis(y,t,U),r=eye>.3&&o.in?18+o.r*24:R*(1.12+o.r*.5)+4,w=o.a+t*o.w*(eye>.3&&o.in?.35:16/(R*.25+16));O.position.set(A[0]+Math.sin(w)*r,y,A[1]+Math.cos(w)*r);const tum=eye>.3&&o.in?.35:1;O.rotation.set(o.x+t*1.5*o.w*tum,w+t*.4,o.a+t*1.1*tum);O.scale.setScalar(o.s*(eye>.3?1:1.5)*U.uK.value+1e-4);O.updateMatrix();I.setMatrixAt(i,O.matrix)}I.instanceMatrix.needsUpdate=true}}}}

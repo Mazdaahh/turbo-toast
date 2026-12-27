@@ -1,0 +1,108 @@
+// Breakfast Rush kit: animated materials, textures and giant-kitchenware props. The layout lives in diner.js.
+import {T,R,rr,tex,speck,std,glow,add,box,cyl as cyl0,ico,sph as sph0,bake,NOISE} from '../util.js';
+// few sides are enough: smooth shading hides them at 360 lines
+const cyl=(a,b,h,n=8)=>cyl0(a,b,h,n>10?Math.max(9,Math.round(n*.66)):n),sph=(r,a=10,b=7)=>sph0(r,a>10?Math.round(a*.75):Math.min(a,8),b>7?Math.round(b*.75):Math.min(b,6));
+
+export const uT={value:0},uCheer={value:.3},uWild={value:0};      // clock, crowd excitement, jukebox madness (lap 3)
+const L=Math.PI/2,cache=new Map(),memo=(k,f)=>{if(!cache.has(k))cache.set(k,f());return cache.get(k)};
+export const resetKit=()=>cache.clear();
+// every painted, china or plastic part shares one material setup, so bake() folds each stretch of track into a single mesh
+export const S=c=>memo('s'+c,()=>std(c,{flatShading:false,roughness:.46}));
+export const C=S;
+// chrome reflects this little painted room (dark floor, dark shelf line, bright windows) instead of the open sky
+const room=()=>memo('env',()=>{const t=tex(256,128,(g,w,h)=>{const d=g.createLinearGradient(0,0,0,h);for(const[k,c]of[[0,'#6a7f94'],[.22,'#d9e6ee'],[.36,'#ffffff'],[.47,'#ffe0b8'],[.5,'#8a5a52'],[.53,'#2a2338'],[.66,'#3f4a66'],[.8,'#a7b4c6'],[1,'#e8dccb']])d.addColorStop(k,c);g.fillStyle=d;g.fillRect(0,0,w,h);for(let i=0;i<8;i++){g.fillStyle=i%2?'#fff6e0':'rgba(40,40,70,.55)';g.fillRect(i*32+4,26,i%2?18:12,30)}g.fillStyle='#ff5a7a';g.fillRect(0,20,w,2)});t.mapping=T.EquirectangularReflectionMapping;return t});
+export const CH=(c='#e9eff5')=>memo('h'+c,()=>std(c,{flatShading:false,metalness:.95,roughness:.16,envMap:room(),envMapIntensity:1.15}));
+export const G=(c,i=2)=>memo('g'+c+i,()=>glow(c,i));                                  // glowing
+export const GL=(c,o=.4)=>memo('gl'+c,()=>std(c,{flatShading:false,roughness:.08,transparent:true,opacity:.36,depthWrite:false,envMapIntensity:2})); // glass
+export const lathe=(pts,n=20)=>new T.LatheGeometry(pts.map(([x,y])=>new T.Vector2(x,y)),n>10?Math.max(9,Math.round(n*.66)):n);
+export const merge=g=>bake(g).children[0].geometry;
+const patch=(m,head,body,extra)=>{m.onBeforeCompile=s=>{s.uniforms.uT=uT;s.uniforms.uCheer=uCheer;s.uniforms.uWild=uWild;s.vertexShader='uniform float uT,uCheer;'+head+'\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n{'+body+'}');extra?.(s)};return m};
+
+/* ---------- textures ---------- */
+const FONT='"DejaVu Sans Mono",monospace';
+export const checker=(a,b,n=2,grime=.05)=>tex(64,64,(g,w)=>{const c=w/n;for(let i=0;i<n;i++)for(let j=0;j<n;j++){g.fillStyle=(i+j)%2?a:b;g.fillRect(i*c,j*c,c,c);g.fillStyle='rgba(255,255,255,.16)';g.fillRect(i*c,j*c,c,1);g.fillRect(i*c,j*c,1,c);g.fillStyle='rgba(0,0,0,.14)';g.fillRect(i*c,j*c+c-1,c,1);g.fillRect(i*c+c-1,j*c,1,c)}
+ for(let i=0;i<260;i++){g.fillStyle=R()<.5?`rgba(255,255,255,${grime})`:`rgba(0,0,0,${grime})`;g.fillRect(R()*w|0,R()*w|0,2,1)}});
+// 1950s laminate: little boomerangs and starbursts
+export const formica=(base,cols,n=16,seed=0)=>tex(128,128,(g,w)=>{speck(base,['rgba(255,255,255,.1)','rgba(0,0,0,.035)'],500)(g,w,w);g.lineWidth=2;for(let i=0;i<n;i++){const x=R()*w,y=R()*w;for(const ox of[-w,0,w])for(const oy of[-w,0,w]){g.save();g.translate(x+ox,y+oy);g.rotate(i*2.4+seed);g.strokeStyle=cols[i%cols.length];g.beginPath();if(i%4==3){for(let k=0;k<4;k++){const a=k*.785;g.moveTo(-Math.cos(a)*4,-Math.sin(a)*4);g.lineTo(Math.cos(a)*4,Math.sin(a)*4)}}else{g.moveTo(-7,4);g.quadraticCurveTo(0,-8,7,4)}g.stroke();g.restore()}}});
+export const steel=(rep=0)=>tex(64,64,(g,w)=>{g.fillStyle='#eef1f4';g.fillRect(0,0,w,w);for(let i=0;i<220;i++){g.fillStyle=['rgba(255,255,255,.5)','rgba(90,100,130,.13)','rgba(90,100,130,.08)'][i%3];g.fillRect(R()*w-20,R()*w|0,14+R()*40,1)}if(rep){g.fillStyle='rgba(60,70,100,.4)';g.fillRect(0,0,w,1);g.fillRect(0,0,1,w);g.fillStyle='rgba(60,70,100,.5)';for(const x of[5,58])for(const y of[5,58])g.fillRect(x-1,y-1,3,3)}});
+export const tiles=(a,b,n=4)=>tex(64,64,(g,w)=>{const c=w/n;g.fillStyle=b;g.fillRect(0,0,w,w);for(let i=0;i<n;i++)for(let j=0;j<n;j++){g.fillStyle=a;g.fillRect(i*c,j*c,c-1,c-1);g.fillStyle='rgba(255,255,255,.35)';g.fillRect(i*c,j*c,c-1,1);if(R()<.3){g.fillStyle='rgba(120,60,40,.07)';g.fillRect(i*c,j*c,c-1,c-1)}}});
+export const vinyl=()=>tex(64,64,(g,w)=>{const d=g.createLinearGradient(0,0,w,0);d.addColorStop(0,'#8f8f8f');d.addColorStop(.12,'#e8e8e8');d.addColorStop(.5,'#ffffff');d.addColorStop(.88,'#dcdcdc');d.addColorStop(1,'#808080');g.fillStyle=d;g.fillRect(0,0,w,w);for(let i=0;i<50;i++){g.fillStyle='rgba(0,0,0,.05)';g.fillRect(R()*w,R()*w,1,8)}});
+// the menu card that serves as the ramp down to the booths (u across the road, v along it)
+export const menuTex=()=>tex(256,512,(g,w,h)=>{speck('#fff3d8',['#fffaf0','#f6e6c4'],900,2)(g,w,h);g.fillStyle='#e23a3a';g.fillRect(0,0,14,h);g.fillRect(w-14,0,14,h);g.fillStyle='#19a3a8';g.fillRect(18,0,4,h);g.fillRect(w-22,0,4,h);
+ g.save();
+ g.textAlign='center';g.fillStyle='#e23a3a';g.font=`900 34px ${FONT}`;g.fillText('BREAKFAST',w/2,44);g.fillStyle='#19a3a8';g.fillRect(40,56,w-80,4);
+ const L=[['FLAPJACKS','35'],['TOAST','10'],['2 EGGS','25'],['WAFFLES','40'],['BACON','20'],['O.J.','15'],['COFFEE','05'],['DONUT','05'],['HASH','15'],['PIE','30']];L.forEach(([a,b],i)=>{const y=92+i*42;g.fillStyle='#6a3a4a';g.font=`900 25px ${FONT}`;g.textAlign='left';g.fillText(a,32,y);g.fillStyle='#e23a3a';g.textAlign='right';g.fillText(b,w-32,y);g.fillStyle='rgba(106,58,74,.3)';for(let x=32;x<w-32;x+=8)g.fillRect(x,y+8,4,2)});g.restore()});
+
+/* ---------- sign atlas ---------- */
+const ROWS={start:[0,48],menu:[48,32],kitchen:[80,32],order:[112,32],ad1:[144,24],ad2:[168,24],ad3:[192,24],chev:[216,28],eat:[244,60],pie:[304,40],flakes:[344,64],oats:[408,64],open:[472,40]},AH=512;
+export function signs(){const t=tex(256,AH,(g)=>{const line=(k,bg,fg,s,fs=22,frame=1)=>{const[y,h]=ROWS[k];g.fillStyle=bg;g.fillRect(0,y,256,h);g.fillStyle=fg;g.font=`900 ${fs}px ${FONT}`;g.textAlign='center';g.textBaseline='middle';g.fillText(s,128,y+h/2+1);if(frame){g.strokeStyle=fg;g.lineWidth=2;g.strokeRect(3,y+3,250,h-6)}};
+ line('start','#d8263a','#fff6dc','BREAKFAST RUSH',24,0);for(let i=0;i<32;i++)for(const j of[0,5]){g.fillStyle=(i+j)%2?'#fff6dc':'#23203a';g.fillRect(i*8,j*8,8,8)}
+ line('menu','#19a3a8','#fff6dc','TODAYS SPECIAL',22);line('kitchen','#23203a','#ffb14a','KITCHEN',26);line('order','#e23a3a','#fff6dc','ORDER UP!',26);
+ line('ad1','#ffd23e','#c22a3a','MUSTARD CLUB',19);line('ad2','#c22a3a','#fff6dc','KETCHUP UNITED',19);line('ad3','#19a3a8','#fff6dc','SALT & PEPPER FM',18);
+ line('eat','#1c1a3c','#ff5a8a','EAT',56,0);line('pie','#fff3d8','#c22a3a','PIE 30',28);line('open','#1c1a3c','#5af0ff','OPEN 24 HRS',26);
+ line('flakes','#ff8a2a','#fff6dc','CRUNCHOS',36,0);line('oats','#2a6ad0','#ffe14d','OAT-O-LA',36,0);for(const[k,c]of[['flakes','#ffe14d'],['oats','#fff6dc']]){const[y,h]=ROWS[k];g.fillStyle=c;for(let i=0;i<12;i++)g.fillRect(i*22+4,y+h-8,12,5)}
+ const[y]=ROWS.chev;g.fillStyle='#fff6e4';g.fillRect(0,y,256,28);g.fillStyle='#e2263a';for(let i=0;i<4;i++){const x=i*64+18;for(let r=0;r<28;r++){const o=Math.abs(r-14);g.fillRect(x+o,y+r,20,1)}}});
+ t.wrapS=t.wrapT=T.ClampToEdgeWrapping;return std('#fff',{map:t,emissiveMap:t,emissive:'#fff',emissiveIntensity:.42,roughness:.5})}
+export const signGeo=(k,w,h,u0=0,u1=1)=>{const g=new T.PlaneGeometry(w,h),u=g.attributes.uv,[y,q]=ROWS[k];for(let i=0;i<4;i++)u.setXY(i,u.getX(i)?u1:u0,1-(y+(u.getY(i)?.5:q-.5))/AH);return g};
+
+/* ---------- animated materials ---------- */
+export const crowdMat=()=>patch(std('#fff',{vertexColors:true,flatShading:false,roughness:.4}),'attribute float aTint;',`float ph=fract(sin(dot(instanceMatrix[3].xz,vec2(12.98,78.2)))*437.5)*6.28;float hp=abs(sin(uT*(4.+ph*.25)+ph));transformed.y*=1.+(hp-.5)*uCheer*.35;transformed.y+=hp*uCheer*1.2;transformed.x+=sin(uT*2.+ph)*.07*position.y;`,
+ s=>{s.vertexShader=s.vertexShader.replace('#include <color_vertex>',`vColor=vec4(color,1.);\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb=mix(color,color*instanceColor.rgb,aTint);\n#endif`)});
+// a condiment fan about 1.9 m tall: bottle body (tinted per instance), cap, big eyes, waving arms
+export function fanGeo(){const g=new T.Group();add(g,lathe([[.42,0],[.46,.95],[.18,1.5]],6),S('#fff'),0,0,0);add(g,new T.ConeGeometry(.24,.5,5,1,true),S('#fff0d8'),0,1.7,0);
+ for(const q of[-1,1]){add(g,new T.ConeGeometry(.1,.75,3,1,true),S('#fff0d8'),q*.62,1.1,0,0,0,-q*.7);add(g,new T.PlaneGeometry(.22,.26),S('#fff'),q*.17,.92,.47);add(g,new T.PlaneGeometry(.11,.15),S('#23203a'),q*.15,.9,.49)}add(g,new T.PlaneGeometry(.26,.08),S('#8a2030'),0,.66,.48);
+ const m=merge(g),c=m.attributes.color,n=m.attributes.position.count,a=new Float32Array(n),p=m.attributes.position;for(let i=0;i<n;i++)a[i]=p.getY(i)<1.501&&Math.hypot(p.getX(i),p.getZ(i))<.462&&c.getX(i)>.99&&c.getY(i)>.99&&c.getZ(i)>.99?1:0;m.setAttribute('aTint',new T.BufferAttribute(a,1));return m}
+// flowing liquids. dir = uv scroll per second
+export function liquid(a,b,hi,{speed=.4,scale=[1,1],glowy=0,opacity=1,edge=0}={}){const col=c=>new T.Color(c);return new T.ShaderMaterial({side:T.DoubleSide,transparent:opacity<1||!!edge,depthWrite:!edge,uniforms:{uT,a:{value:col(a)},b:{value:col(b)},hi:{value:col(hi)},sc:{value:new T.Vector2(...scale)},k:{value:1},fogC:{value:col('#ffb98a')}},
+ vertexShader:`varying vec2 u;varying vec3 w,n;void main(){u=uv;w=(modelMatrix*vec4(position,1.)).xyz;n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+ fragmentShader:`uniform float uT,k;uniform vec3 a,b,hi,fogC;uniform vec2 sc;varying vec2 u;varying vec3 w,n;${NOISE}
+ void main(){vec2 q=floor(u*sc*14.)/14.;q.y+=uT*${speed.toFixed(2)};float f=n2(q*2.)*.6+n2(q*5.+3.)*.4;vec3 V=normalize(cameraPosition-w);float fr=pow(1.-abs(dot(V,normalize(n))),3.);
+ vec3 c=mix(a,b,smoothstep(.25,.75,f));c+=hi*(smoothstep(.66,.74,f)*.55+fr*.5)+c*${glowy.toFixed(2)};float al=${opacity.toFixed(2)};
+ ${edge?`float e=min(min(u.x,1.-u.x)*${(edge).toFixed(1)},min(u.y,1.-u.y)*${(edge*2).toFixed(1)});float r=e-.35*n2(u*sc*3.+7.)-.08*sin(uT*2.+u.y*20.);if(r<(1.-k)*2.)discard;c=mix(hi*.8+c*.5,c,smoothstep(.0,.22,r-(1.-k)*2.));`:''}
+ c=mix(c,fogC,1.-exp(-pow(length(cameraPosition-w)*.0017,2.)));gl_FragColor=vec4(c,al);}`})}
+// soft additive window shafts / heat glow. uv.y 0 top .. 1 bottom
+export const shaftMat=()=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,uniforms:{uT},vertexShader:`varying vec2 u;varying vec3 w;void main(){u=uv;w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+ fragmentShader:`uniform float uT;varying vec2 u;varying vec3 w;${NOISE}void main(){float e=smoothstep(0.,.12,u.x)*smoothstep(1.,.88,u.x)*smoothstep(1.,.25,u.y)*smoothstep(0.,.05,u.y);float s=.6+.4*step(.35,fract(u.x*9.));float d=.75+.5*n2(w.xz*.05+uT*.1);gl_FragColor=vec4(vec3(1.,.62,.34)*e*s*d*.15*smoothstep(12.,70.,length(cameraPosition-w)),1.);}`});
+// steam: instanced soft blobs that rise and fade (always face the camera)
+export const steamMat=()=>new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uT},vertexShader:`uniform float uT;attribute vec4 seed4;varying vec2 u;varying float a;void main(){u=uv-.5;float k=fract(uT*.09*(.7+seed4.w*.6)+seed4.w);vec4 p=modelViewMatrix*instanceMatrix*vec4(sin(k*7.+seed4.x*9.)*(.1+k*.5),k*3.2,cos(k*5.+seed4.y*9.)*(.1+k*.5),1.);float s=length(instanceMatrix[0].xyz)*(.35+k*1.1);p.xy+=position.xy*s;a=sin(k*3.14159)*.3;gl_Position=projectionMatrix*p;}`,
+ fragmentShader:`varying vec2 u;varying float a;void main(){float d=length(floor(u*12.)/12.);gl_FragColor=vec4(1.,.9,.82,a*smoothstep(.5,.1,d));}`});
+export function steam(list){const g=new T.PlaneGeometry(1,1),n=list.length*5,a=new Float32Array(n*4);for(let i=0;i<n*4;i++)a[i]=R();g.setAttribute('seed4',new T.InstancedBufferAttribute(a,4));const m=new T.InstancedMesh(g,steamMat(),n);let i=0;for(const[p,s]of list)for(let k=0;k<5;k++)m.setMatrixAt(i++,new T.Matrix4().makeScale(s,s,s).setPosition(p.x+rr(-.4,.4)*s,p.y,p.z+rr(-.4,.4)*s));m.frustumCulled=false;m.renderOrder=3;return m}
+// gas flames: cones that lick upward
+export const flameMat=()=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{uT,k:{value:1},c0:{value:new T.Color('#ffd23e')},c1:{value:new T.Color('#ff3a10')}},vertexShader:`uniform float uT,k;varying float y;void main(){vec4 q=vec4(position,1.);y=uv.y;float ph=0.;
+ #ifdef USE_INSTANCING
+ ph=instanceMatrix[3].x*3.1+instanceMatrix[3].z*2.3;
+ #endif
+ q.y*=k*(.75+.35*sin(uT*17.+ph)+.2*sin(uT*29.+ph*2.));q.x+=sin(uT*13.+ph)*.16*y;
+ #ifdef USE_INSTANCING
+ q=instanceMatrix*q;
+ #endif
+ gl_Position=projectionMatrix*modelViewMatrix*q;}`,fragmentShader:`uniform vec3 c0,c1;uniform float k;varying float y;void main(){gl_FragColor=vec4(mix(c0*1.7,c1*1.5,smoothstep(0.,.75,y))*(1.-y*.8)*smoothstep(0.,.1,k),1.);}`});
+// jukebox and neon chase lights. uv.x runs along the tube
+export const chaseMat=(cols,speed=1.2,i=2.1)=>new T.ShaderMaterial({uniforms:{uT,uWild,c0:{value:new T.Color(cols[0])},c1:{value:new T.Color(cols[1])},c2:{value:new T.Color(cols[2])}},vertexShader:`varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`uniform float uT,uWild;uniform vec3 c0,c1,c2;varying vec2 u;void main(){float t=uT*${speed.toFixed(2)}*(1.+uWild*3.);float p=fract(u.x*3.-t*.25);p=floor(p*18.)/18.;vec3 c=p<.33?mix(c0,c1,p*3.):p<.66?mix(c1,c2,p*3.-1.):mix(c2,c0,p*3.-2.);float b=mix(.8+.2*sin(t*3.),step(.45,fract(u.x*6.-t))*1.5+.25,uWild);gl_FragColor=vec4(c*b*${i.toFixed(2)},1.);}`});
+export const cloth=c=>memo('cl'+c,()=>patch(std(c,{side:T.DoubleSide,vertexColors:true}),'',`float ph=position.x*1.3+position.z*1.1;transformed+=normal*(sin(uT*5.+ph*2.)*.16+sin(uT*3.1+ph)*.1)*uv.x;`));
+export function bunting(a,b,sag,cols,step=1.2){const L=a.distanceTo(b),n=Math.max(3,L/step|0),P=[],U=[],K=[],p=k=>a.clone().lerp(b,k).add(new T.Vector3(0,-sag*4*k*(1-k),0)),c=new T.Color();
+ for(let i=0;i<n;i++){const A=p((i+.12)/n),B=p((i+.88)/n),M=p((i+.5)/n);P.push(...A,...B,M.x,M.y-1,M.z);U.push(0,0,0,0,1,1);c.set(cols[i%cols.length]);const E=p(i/n),F=p((i+1)/n);for(let k=0;k<3;k++)K.push(c.r,c.g,c.b);P.push(...E,...F,F.x,F.y+.07,F.z);U.push(0,0,0,0,0,0);for(let k=0;k<3;k++)K.push(.9,.85,.75)}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));g.setAttribute('color',new T.Float32BufferAttribute(K,3));g.computeVertexNormals();return g}
+
+/* ---------- props: draw into group g, origin on the surface, +Z = front ---------- */
+export function bottle(g,h,body,cap,label){const r=h*.2;add(g,lathe([[0,0],[r*.96,0],[r,h*.03],[r,h*.5],[r*.86,h*.6],[r*.42,h*.78],[r*.38,h*.86]],16),S(body));add(g,lathe([[r*.46,0],[r*.46,h*.1],[r*.3,h*.13],[r*.1,h*.24],[0,h*.24]],12),S(cap),0,h*.85,0);add(g,cyl(r*1.04,r*1.04,h*.24,16),S(label),0,h*.27,0);add(g,cyl(r*1.06,r*1.06,h*.03,16),S('#fff6dc'),0,h*.4,0);add(g,cyl(r*1.06,r*1.06,h*.03,16),S('#fff6dc'),0,h*.14,0);add(g,cyl0(h*.062,h*.062,.3,10),S(body),0,h*.27,r*1.05,L)}
+export function shaker(g,h,c,holes='#23203a'){const r=h*.24;add(g,lathe([[0,0],[r*1.1,0],[r*1.1,h*.06],[r*.82,h*.62],[r*.84,h*.66]],8),S(c));add(g,lathe([[r*.92,0],[r*.94,h*.12],[r*.7,h*.27],[0,h*.32]],14),CH(),0,h*.65,0);for(let i=0;i<5;i++)add(g,cyl(h*.022,h*.022,h*.03,6),S(holes),Math.cos(i*1.257)*r*.38,h*.945-.01*h,Math.sin(i*1.257)*r*.38)}
+export function mug(g,r,h,c,band){add(g,lathe([[0,0],[r*.8,0],[r*.96,h*.08],[r,h*.3],[r,h],[r*.93,h*1.01],[r*.9,h*.98],[r*.9,h*.8]],28),S(c));add(g,cyl(r*.91,r*.91,.1,28),S('#4a2413'),0,h*.88,0);add(g,cyl(r*.62,r*.5,.12,20),S('#7a4526'),r*.1,h*.885,0);add(g,cyl(r*1.012,r*1.012,h*.07,28),S(band),0,h*.8,0);add(g,cyl(r*1.012,r*1.012,h*.07,28),S(band),0,h*.25,0);
+ add(g,new T.TorusGeometry(h*.27,h*.075,6,10,Math.PI*1.1),S(c),r*.96,h*.52,0,0,0,-Math.PI*.55)}
+export function pancakes(g,r,n){let y=0;for(let i=0;i<n;i++){const q=r*rr(.93,1.04),h=2.7,x=rr(-.8,.8),z=rr(-.8,.8);add(g,lathe([[0,0],[q*.93,0],[q,h*.35],[q,h*.65],[q*.93,h],[0,h]],24),S(i%2?'#f0b058':'#e8a24a'),x,y,z);add(g,cyl(q*.9,q*.95,.12,24),S('#b8652a'),x,y+h,z);y+=h+.05}return y}
+export function donut(g,r,ic,sprink=['#ffd23e','#5af0ff','#fff','#ff5a8a'],n=22){add(g,new T.TorusGeometry(r*.64,r*.36,6,12),S('#d8924a'),0,r,0);const f=new T.TorusGeometry(r*.64,r*.375,6,12);const p=f.attributes.position;add(g,f,S(ic),0,r,r*.05,0,0,0,1,1,.93);for(let i=0;i<n;i++){const a=i/n*6.283,k=rr(.45,.82);add(g,box(r*.16,r*.05,r*.05),S(sprink[i%4]),Math.cos(a)*r*k,r+Math.sin(a)*r*k,r*.38,0,0,rr(0,3))}}
+export function toastSlice(g,s=1,c='#e8a850',crust='#a8622a'){const sh=new T.Shape();sh.moveTo(-.9,0);sh.lineTo(.9,0);sh.lineTo(.9,1.25);sh.quadraticCurveTo(1.25,1.95,.6,2);sh.quadraticCurveTo(0,2.15,-.6,2);sh.quadraticCurveTo(-1.25,1.95,-.9,1.25);const e=new T.ExtrudeGeometry(sh,{depth:.34,bevelEnabled:false,curveSegments:4});e.translate(0,0,-.17);add(g,e,C(crust),0,0,0,0,0,0,s);add(g,e,C(c),0,.12*s,0,0,0,0,s*.86,s*.88,s*1.12)}
+export function stool(g,h,seat='#d8263a'){add(g,lathe([[0,0],[5.2,0],[5,.7],[1.6,1.6],[1.1,3],[1.1,h-3],[2.2,h-1.6]],16),CH());add(g,new T.TorusGeometry(3.6,.28,4,14),CH(),0,h*.36,0,Math.PI/2);for(let i=0;i<4;i++)add(g,box(3.6,.3,.3),CH(),Math.cos(i*1.571)*1.8,h*.36,Math.sin(i*1.571)*1.8,0,-i*1.571);add(g,cyl(6.1,6.1,1.3,22),CH(),0,h-1,0);add(g,cyl(6.16,6.16,.3,22),S('#e2263a'),0,h-1,0);add(g,lathe([[6,0],[6.3,.6],[5.6,1.7],[3,2.1],[0,2.2]],22),S(seat),0,h-.4,0)}
+export function cereal(g,w,h,d,k,c,sign){add(g,box(w,h,d),C(c),0,h/2,0);add(g,signGeo(k,w*.94,w*.42),sign,0,h*.74,d/2+.06);add(g,signGeo(k,w*.94,w*.42),sign,0,h*.74,-d/2-.06,0,Math.PI);add(g,cyl(w*.3,w*.3,.3,9),S('#fff6dc'),0,h*.32,-d/2,L);add(g,cyl(w*.3,w*.36,h*.2,14),S('#fff6dc'),0,h*.24,d/2,0,0,0,1,1,.35);for(let i=0;i<7;i++)add(g,ico(w*.075,0),C(['#ffd23e','#ff5a8a','#5ad0e8'][i%3]),(i-3)*w*.085,h*.36+(i%2)*w*.04,d/2+.2)}
+export function toaster(g,w,h,l,c){ // solid toaster, long axis X
+ const sh=new T.Shape(),r=h*.24,x=w/2;sh.moveTo(-x,0);sh.lineTo(x,0);sh.lineTo(x,h-r);sh.quadraticCurveTo(x,h,x-r,h);sh.lineTo(-x+r,h);sh.quadraticCurveTo(-x,h,-x,h-r);const e=new T.ExtrudeGeometry(sh,{depth:l,bevelEnabled:true,bevelSize:.5,bevelThickness:.8,bevelSegments:2,curveSegments:5});e.translate(0,0,-l/2);e.rotateY(Math.PI/2);add(g,e,c,0,1.2,0);
+ add(g,box(l+1.4,1.2,w+1.2),S('#23203a'),0,.6,0);for(const z of[-w*.2,w*.2])add(g,box(l*.8,.3,w*.14),G('#ff7a2a',1.5),0,h+1.2,z);add(g,box(.8,h*.5,.9),S('#23203a'),l/2+.9,h*.5,0);add(g,box(1.8,1,3.4),S('#23203a'),l/2+1.6,h*.66,0);
+ for(let i=0;i<3;i++)add(g,box(l*.86,.35,.2),CH(),0,h*(.24+i*.1),w/2+.5)}
+export const signBoard=(g,k,w,h,sign,x,y,z,ry=0)=>{const q=new T.Group();q.position.set(x,y,z);q.rotation.y=ry;add(q,box(w+.8,h+.8,.6),CH(),0,0,-.35);add(q,signGeo(k,w,h),sign,0,0,.02);g.add(q)};
+export function fork(g,l,mat=CH()){ // stands on its handle, tines up
+ add(g,box(.8,l*.62,.3),mat,0,l*.31,0,0,0,0);add(g,box(.5,l*.1,.3),mat,0,l*.64,0);add(g,box(2.3,l*.08,.34),mat,0,l*.71,0);for(let i=0;i<4;i++)add(g,box(.32,l*.24,.28),mat,(i-1.5)*.62,l*.86,0)}
+export function spoon(g,l,mat=CH()){add(g,box(.7,l*.72,.28),mat,0,l*.36,0);add(g,sph(1,12,8),mat,0,l*.84,0,0,0,0,1.5,l*.15,.45)}
+export function sugarJar(g,h){add(g,cyl(h*.27,h*.29,h*.74,14),GL('#e8f4ff',.38),0,h*.37,0);add(g,cyl(h*.25,h*.27,h*.55,14),S('#fff8ee'),0,h*.28,0);add(g,lathe([[h*.31,0],[h*.31,h*.1],[h*.12,h*.2],[h*.07,h*.32],[0,h*.32]],14),CH(),0,h*.73,0)}
+export function egg(g,r,shell=1){if(shell)add(g,sph(r,14,10),S('#fff0dc'),0,r*1.2,0,0,0,0,1,1.28,1);else{add(g,cyl(r*1.9,r*2,.25,14),S('#fffaf0'),0,.12,0,0,0,0,1,1,.86);add(g,sph(r*.85,12,6),S('#ffb01e'),r*.2,.2,0,0,0,0,1,.55,1)}}
+export function plate(g,r,c='#fff6ea',rim='#19a3a8'){add(g,lathe([[0,.2],[r*.55,.2],[r*.66,.45],[r,r*.13],[r*.99,r*.16],[r*.64,.62],[r*.5,.42],[0,.42]],26),S(c));add(g,new T.TorusGeometry(r*.86,.12,3,18),S(rim),0,r*.115+.18,0,Math.PI/2)}

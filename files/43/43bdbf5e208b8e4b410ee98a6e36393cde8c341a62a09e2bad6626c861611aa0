@@ -1,0 +1,28 @@
+// MAGMA WORKS layout. The road is a polygon with rounded corners: edit a corner (x, z, radius) and the lap follows.
+// The start line is on the basalt terrace, heading north (-z) towards the great smith and the forge door.
+import {lay,table} from './mapkit.js';export {table};
+export const CORNERS=[ // x, z, bend radius
+ [0,0,38],[-84,0,38],[-84,-250,38],                                  // forge door bend, gear hall, lava-fall gallery
+ [-18,-250,27],[-18,-196,26],[44,-196,26],[44,-250,27],              // basalt S-chain
+ [112,-250,46],[150,-322,46],[330,-330,52],[372,-250,46],            // the high road over the lava canyon (the low road runs straight on)
+ [446,-250,46],[446,-20,60],                                         // chain bridge over the crater lake
+ [410,62,50],[262,62,44],[232,22,34],[176,22,34],                    // crater rim, crystal cave
+ [150,96,40],[206,150,40],[206,232,44],[140,282,40],                 // cooling pools (the aqueduct runs straight)
+ [140,376,42],[36,376,34],[36,314,27],[-62,314,34],[-62,240,34],[0,240,27]]; // lava river, home bends
+export const START=[0,150];
+export const HEIGHT=[[0,6],[250,6],[400,9],[520,12],[720,12],[790,13],[900,20],[960,20],[1035,17],[1130,16.4],[1330,16.5],[1500,17],[1600,16.5],[1700,17.5],[1800,16],[1930,12.6],[2120,10],[2300,8.5],[2420,6],[2700,6]];
+export const POINTS=lay(CORNERS,START,HEIGHT);
+// half width of the tarmac along the lap
+export const WIDTHS=[[0,13],[70,13],[140,10.5],[230,10],[380,10],[450,12],[520,10],[640,11],[680,13],[760,9.5],[950,9.5],[1010,11],[1075,13],[1150,9.5],[1290,9.5],[1370,12.5],[1500,12],[1560,9.5],[1650,9.5],[1690,12.5],[1780,12.5],[1900,12],[1990,12.5],[2060,10.5],[2200,10.5],[2330,10.5],[2410,13]];
+// no wall here: +1 right, -1 left
+export const EDGES=[{from:806,to:936,side:1},{from:1178,to:1268,side:1},{from:1178,to:1268,side:-1},{from:1420,to:1502,side:1}];
+export const LOW=1,AQUA=2,HEART=3;       // road numbers
+export const BRANCHES=[
+ // the low road through the lava canyon. Lava swallows it at half time, drains away again and leaves a fast crust for the last lap
+ {id:'canyon',name:'The Low Road',hidden:false,lure:.5,width:8,wall:10.6,grace:5,shut:[2],flood:{low:7.3,high:10.5,wait:4,rise:19,fall:7},
+  points:[[84,12,-250],[104,12,-249],[128,11,-245],[160,9.4,-236],[200,9,-226],[238,9,-232],[272,9,-247],[304,9.8,-244],[334,13,-243],[364,16.4,-247.5],[390,16.8,-250],[404,16.7,-250]]},
+ // the aqueduct: short, narrow, nothing to catch you
+ {id:'aqueduct',name:'The Aqueduct',hidden:false,lure:.42,width:6.2,wall:8.6,edges:[{from:46,to:182,side:1},{from:46,to:182,side:-1}],
+  points:[[163.5,17.2,56],[156,17.4,78],[149,17.8,104],[144.5,18,135],[141.5,17.6,170],[140,16.4,205],[139.5,14.6,240],[139.7,13,272],[140,12.2,300],[140,11.9,322]]},
+ // Hidden route: straight on through the forge door under the smith, out into the gear hall. The door lifts on lap 2.
+ {id:'furnace',name:'The Furnace Heart',points:[[3.5,6,52],[4,6,28],[3.5,6,4],[2,6,-18],[-6,6,-42],[-24,6,-68],[-48,6.2,-94],[-66,6.6,-118],[-75,7,-142],[-77.5,7.4,-160]],width:4.4,wall:5.6,from:2}];

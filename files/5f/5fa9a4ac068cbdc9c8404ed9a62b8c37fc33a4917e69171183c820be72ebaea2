@@ -1,0 +1,41 @@
+// Pinball Wizardry: a coin goes in, the relays clack, the table lights up lamp by lamp, and the plunger fires the field up the lane one racer at a time.
+import {film,lerp,ease,cut,cuts,go,out,shake,thump,clamp} from '../arrive_kit.js';import {stage,puffs,bursts,THREE,add,box,cyl,H90,TAU} from './stagekit.js';
+import * as P from '../tracks/pinball_parts.js';import {bev,lathe,torus} from '../shapes.js';
+const X=4.5,SEAT=206,PZ=SEAT+2.4,PY=2.7,K=1.15,F0=5.9,GAP=.76,RUN=2.6,HOP=.34,ON=2.75,COIN=[-172,-46,462.4];
+const fireT=i=>F0+i*GAP,side=i=>i%2?1:-1,wait=(i,T)=>{// rows at both sides of the rod; everybody rolls up one place when somebody has gone
+ const r=i>>1,gone=[0,1,2,3,4,5,6,7].reduce((a,j)=>a+((j%2==i%2&&j<i)?ease(cut(T,fireT(j)-.1,fireT(j)+.35)):0),0);return[side(i)*7.2,SEAT+3.6+(r-gone)*4.7]};
+/** drawn back 0..1 before every shot, home in a blink */
+const pull=(T,n)=>{for(let i=0;i<n;i++){const f=fireT(i),a=f-(i?.42:1.35);if(T>=a&&T<f)return ease((T-a)/(f-a-.03));if(T>=f&&T<f+.12)return 0}return 0};
+export default film({id:'pinball',secs:15.2,X,pose(T,q){const f=fireT(q.i),[wx]=wait(q.i,T);if(T>=f+RUN)return q.home();
+  if(T<f-HOP-.04){const[x,z]=wait(q.i,T);return q.at(x,0,z,-side(q.i)*.12,{on:true})}
+  if(T<f){const[x,z]=wait(q.i,f-HOP),u=clamp((T-(f-HOP-.04))/HOP),e=ease(u);return q.at(lerp(x,0,e),Math.sin(u*Math.PI)*1.7,lerp(z,SEAT,e),-side(q.i)*.12*(1-e)+Math.sin(u*Math.PI)*side(q.i)*.25,{on:u>=1})}
+  const u=(T-f)/RUN,e=1-(1-u)**1.65,z=lerp(SEAT,q.z,e),w=ease(cut(u,.34,.94)),dx=q.x*(ease(cut(u+.02,.34,.94))-w);const y=u<.16?Math.sin(u/.16*Math.PI)*.9:0;q.at(q.x*w,y,z,-Math.atan2(dx,2.2)*1.1,{on:y<.02,p:u<.16?.14*(1-u/.16):-.05*Math.sin(Math.min(1,u*1.05)*Math.PI)})},
+ shot:(T,n)=>cuts(T,[[2.55,(u)=>({p:[COIN[0]+lerp(52,26,u),COIN[1]+lerp(26,8,u),COIN[2]+lerp(104,58,u)],l:[COIN[0]-2,COIN[1]+lerp(9,2,u),COIN[2]],f:46})],
+  [4.05,go({p:[8.4,2.4,187],l:[-1.4,2.2,212],f:60},{p:[5.8,3,190],l:[-.8,2,214],f:56})],[5.35,(u)=>({p:[lerp(-28,-60,u),lerp(30,41,u),lerp(262,236,u)],l:[lerp(-120,-190,u),2,lerp(60,-60,u)],f:64})],
+  [7.05,(u,T)=>shake(go({p:[10.4,3.4,196.5],l:[0,1.9,210],f:58},{p:[10.8,3.1,193],l:[0,1.7,205],f:60})(u),thump(T,[F0,F0+GAP],.28))],
+  [9.75,(u,T)=>{const f=fireT(2),k=clamp((T-f)/RUN),z=lerp(SEAT,14.8,1-(1-k)**1.65),e=ease(cut(T,f,f+.5));return{p:[lerp(8.6,6.6,e),lerp(2.2,2.5,e),z-lerp(9,7.6,e)],l:[lerp(.4,0,e),1.4,z+3],f:lerp(54,64,e)}}],[11.1,(u)=>({p:[lerp(-17,-13,u),lerp(17,12,u),lerp(88,66,u)],l:[1.5,0,lerp(50,26,u)],f:58})],
+  [17,go({p:[8.6,1.9,-13],l:[-1.2,1.5,20],f:58},{p:[9.4,2.8,-4],l:[-.6,1.2,22],f:58})]]),
+ cues:[[1.05,'pin_coin',1,1],[ON,'pin_power',1,1],[F0-1.35,'pin_pull',.8,1],...[0,1,2,3,4,5,6,7].flatMap(i=>[[fireT(i),'pin_launch',.75,.94+(i%4)*.05]]),...[1,3,5,7].map(i=>[fireT(i)-.42,'pin_pull',.3,2.2])],
+ props(E){const S=stage(E,3),pin=E.scene.userData.pin,{pl,chrome,steel,rub,lit,lamp,INK,PK,YE,CY,WH,RE,FONT}=P;const pg=P.plunger(K);pg.obj.position.set(0,PY,PZ);S.g.add(pg.obj);
+  // carrier: two brackets hold the housing over the lane floor
+  S.make(g=>{for(const q of[-1,1]){add(g,bev(1.4,5.4,3.4,.4),steel(),q*4.6,2.2,PZ+25);add(g,bev(3.4,.7,6,.25),pl(INK),q*5.6,.3,PZ+25)}add(g,bev(10.4,1.4,3,.4),pl(PK),0,5.6,PZ+25)});
+  // coin door on the front of the cabinet
+  const door=new THREE.Group();door.position.set(...COIN);S.g.add(door);const st=new THREE.Group();add(st,bev(96,84,5,2.4),pl('#1a1030',{roughness:.4}),0,-6,0);add(st,bev(88,76,3,1.6),steel(),0,-6,1.8);const slotL=lamp('#ff5a1a',.3);
+  for(const q of[-1,1]){add(st,bev(26,40,3.4,2.2),pl(q<0?RE:RE),q*21,2,3.6);add(st,bev(21,24,2.4,1.4),chrome('#e8e4f4',.24),q*21,6,5);add(st,bev(2.6,17,3,.9),rub('#000'),q*21,7,5.6);for(const w of[-1,1])add(st,bev(1.2,19,2.4,.5),chrome(),q*21+w*2.6,7,6);add(st,lathe([[0,0],[3.4,0],[3.4,1],[2.6,1.8],[0,1.8]],22),chrome(),q*21,-12.5,5,H90)}
+  add(st,bev(30,13,3,1),rub('#07040e'),0,-32,3);add(st,bev(28,2,4,.7),chrome(),0,-25.4,4);for(const x of[-40,40])for(const y of[-38,26])add(st,lathe([[0,0],[2,0],[1.8,1],[0,1.3]],16),chrome(),x,y,3.2,H90);
+  const canv=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t};
+  const label=canv(256,96,g=>{g.fillStyle=YE;g.fillRect(0,0,256,96);g.fillStyle=INK;g.fillRect(6,6,244,84);g.fillStyle=YE;g.font=`900 54px ${FONT}`;g.textAlign='center';g.textBaseline='middle';g.fillText('1 COIN',128,50)});for(const q of[-1,1])add(st,new THREE.PlaneGeometry(19,7),new THREE.MeshBasicMaterial({map:label}),q*21,-6.9,5.45);
+  door.add(st);for(const q of[-1,1]){const m=new THREE.Mesh(bev(24,2.2,1.4,.6),slotL);m.position.set(q*21,21.4,5.6);door.add(m)}
+  // the coin: slice of toast on one face, a wizard hat on the other
+  const face=(n)=>canv(256,256,g=>{g.fillStyle='#e0b050';g.fillRect(0,0,256,256);g.lineWidth=10;g.strokeStyle='#a87420';g.beginPath();g.arc(128,128,104,0,TAU);g.stroke();for(let i=0;i<40;i++){const a=i/40*TAU;g.fillStyle='#a87420';g.beginPath();g.arc(128+Math.cos(a)*114,128+Math.sin(a)*114,3.4,0,TAU);g.fill()}if(n){const e=document.createElement('canvas');e.width=e.height=128;P.pic(e.getContext('2d'),'hat',64,64,1.2,'#8a5a14');g.drawImage(e,58,52,140,140)}else{g.fillStyle='#8a5a14';g.beginPath();g.moveTo(84,112);g.bezierCurveTo(48,100,60,58,100,64);g.bezierCurveTo(112,50,146,50,156,64);g.bezierCurveTo(196,58,208,100,172,112);g.lineTo(172,184);g.quadraticCurveTo(172,194,162,194);g.lineTo(94,194);g.quadraticCurveTo(84,194,84,184);g.closePath();g.fill();g.fillStyle='#e0b050';g.font=`900 58px ${FONT}`;g.textAlign='center';g.textBaseline='middle';g.fillText('25',128,142)}});
+  const coin=new THREE.Group(),cb=new THREE.Group();add(cb,cyl(8,8,1.5,56),chrome('#f0c050',.2),0,0,0);for(const q of[-1,1])add(cb,torus(7.7,.32,7,56),chrome('#ffd870',.16),0,q*.72,0,H90);for(const q of[-1,1]){const m=new THREE.Mesh(new THREE.CircleGeometry(7.4,48),new THREE.MeshStandardMaterial({map:face(q>0),metalness:.75,roughness:.3,envMap:P.env()}));m.rotation.x=-q*H90;m.position.y=q*.78;cb.add(m)}coin.add(cb);door.add(coin);cb.rotation.z=H90;
+  const dl=new THREE.PointLight('#ffb070',0,240,1.1);dl.position.set(-46,40,120);door.add(dl);const kl=new THREE.PointLight('#c8b0ff',0,90,1.1);kl.position.set(4,14,190);S.g.add(kl);
+  bursts(S,()=>[{t:1.9,p:[COIN[0]-21,COIN[1]+7,COIN[2]+8],w:3,h:12,n:26,c:['#ffe88a','#fff6e6','#ff9a3a'],v:14,up:9,size:.5,life:.6}],{lit:false,max:40});
+  puffs(S,n=>Array.from({length:n},(_,i)=>({t:fireT(i),p:[0,.5,SEAT+1],w:3,h:.4,d:2,n:12,c:['#fff0ff','#d8c8ff','#ffd0e8'],v:7,up:1.6,size:.16,life:.6})),{max:120});
+  bursts(S,n=>Array.from({length:n},(_,i)=>({t:fireT(i)+.01,p:[0,1.4,SEAT+1.4],w:2,h:1.4,n:9,c:[YE,'#fff',PK],v:11,up:5,size:.14,life:.45})),{lit:false,max:90});
+  return S.run((T,n)=>{door.visible=T<2.6;if(door.visible){// spins down past the picture, stands on edge, goes in
+    const a=ease(cut(T,.4,1.4)),b=cut(T,1.4,2.05),y=lerp(62,7,1-(1-a)**1.4),k=ease(b);coin.position.set(-21,y,lerp(26,-9,k*k));coin.rotation.set(0,(1-a)*11,(1-a)*1.2);cb.rotation.x=-b*2.4;coin.visible=T<2.05;slotL.userData.set(T>1.9?1:.25+.2*Math.sin(T*3));dl.intensity=330}else dl.intensity=0;
+   kl.intensity=T>2.4&&T<5?lerp(18,60,cut(T,2.8,3.6)):0;
+   pg.obj.visible=T>2.4&&T<fireT(n-1)+1.4;pg.pull(pull(T,n));
+   if(pin){const on=ease(cut(T,ON+.15,ON+1.9));pin.uP.value=on*(1+.25*Math.sin(clamp((T-ON-1.2)/1.4)*Math.PI));pin.power(on);pin.boxOn(T<ON+.35?.07:lerp(.35,1,ease(cut(T,ON+.35,ON+1.1))));pin.dotsTo(T<ON+.7?5:T<11.5?7:0,T);pin.display.dim.value=T<ON+.7?.55+.3*Math.sin(T*3.2):1}
+  })}});

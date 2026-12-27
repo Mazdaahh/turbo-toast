@@ -1,0 +1,19 @@
+// Keyboard + gamepad. Touch comes from the UI. menu(action) fires for menu navigation.
+const MAP={ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',Enter:'ok',Space:'ok',Escape:'back',Backspace:'back',KeyP:'pause'};
+export class Input{constructor(){this.k={};this.tap={};this.menu=()=>{};this.any=()=>{};this.on=false;this.pad={};this.steerK=0;
+  addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(MAP[e.code]||/^(Shift|Key[EQRCX])/.test(e.code))e.preventDefault();if(e.repeat&&!/Arrow/.test(e.code))return;this.dev='key';this.k[e.code]=true;this.tap[e.code]=performance.now();this.any('key');this.fire(MAP[e.code])});
+  addEventListener('keyup',e=>{this.k[e.code]=false});addEventListener('blur',()=>{this.k={};this.tap={};this.blur?.()})}
+ fire(a){if(a)this.menu(a)}
+ // merged driving state
+ read(dt,touch){const k=this.k,T=performance.now()-90,d=(...c)=>c.some(x=>k[x]||this.tap[x]>T),g=this.gp();const t=(d('ArrowRight','KeyD')?1:0)-(d('ArrowLeft','KeyA')?1:0);if(t&&t*this.steerK<0)this.steerK*=.4;this.steerK+=Math.sign(t-this.steerK)*Math.min(Math.abs(t-this.steerK),dt*(t==0?16:11.5));
+  const o={steer:this.steerK,gas:d('ArrowUp','KeyW')?1:0,brake:d('ArrowDown','KeyS')?1:0,drift:d('Space','ShiftLeft','ShiftRight'),item:d('KeyE','KeyX','Enter'),look:d('KeyC','KeyQ'),down:d('ArrowDown','KeyS'),reset:d('KeyR')};
+  o.back=o.down;if(g){const a=g.axes[0]||0,y=g.axes[1]||0,b=i=>g.buttons[i]?.pressed,v=i=>g.buttons[i]?.value||0,x=Math.abs(a)>.12?Math.sign(a)*(Math.abs(a)-.12)/.88:0;if(x)o.steer=x;if(b(14))o.steer=-1;if(b(15))o.steer=1;o.gas=Math.max(o.gas,b(0)?1:0,v(7));o.brake=Math.max(o.brake,b(1)?1:0,v(6));o.drift||=b(5)||b(4);o.item||=b(2);o.look||=b(3);o.back||=y>.55||b(13);if(Math.abs(a)>.3||Math.abs(y)>.5||g.buttons.some(q=>q.pressed))this.dev='pad'}
+  if(touch?.active){if(Math.abs(touch.steer)>.02)o.steer=touch.steer;if(touch.gas&&!touch.brake)o.gas=1;if(touch.brake)o.brake=1;o.drift||=touch.drift;o.item||=touch.item;o.look||=touch.look;o.back||=touch.brake}
+  this.tap={};o.back||=o.look;return o}
+ // a key that just worked a menu does not also count in the race
+ eat(){for(const c of['Enter','Space'])delete this.k[c],delete this.tap[c]}
+ gp(){try{return[...navigator.getGamepads()].find(g=>g&&g.connected)}catch{return null}}
+ // edge-detected pad buttons for menus
+ poll(){const g=this.gp();if(!g)return;const x=g.axes[0]||0,y=g.axes[1]||0,b=i=>!!g.buttons[i]?.pressed,P=this.pad,X=Math.abs(x),Y=Math.abs(y),H=(P.left||P.right)&&X>.35||!((P.up||P.down)&&Y>.35)&&X>=Y,on=(n,v,mine)=>mine&&v>(P[n]?.35:.6), // a stick pushed slightly off-axis counts as one direction, not two
+  s={up:b(12)||on('up',-y,!H),down:b(13)||on('down',y,!H),left:b(14)||on('left',-x,H),right:b(15)||on('right',x,H),ok:b(0),back:b(1),pause:b(9)};for(const n in s){if(s[n]&&!this.pad[n]){this.any('pad');this.fire(n)}this.pad[n]=s[n]}}
+}

@@ -1,0 +1,69 @@
+// Moving things for Neon City. Motion lives in vertex shaders, so per-frame CPU cost is close to zero.
+import * as MB from '../mobs.js';
+import {T,box,ico,R,rr} from '../util.js';
+import {V,C,Batch,time} from './city_kit.js';
+export const cover={value:0};  // 1 while the player is under a roof: rain fades out
+export const cheer={value:1};  // crowd excitement
+const plain=(o)=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,...o});
+const fogF='float fk(float d){return exp(-.0000384*d*d);}'; // same density as the scene fog (.0062^2)
+
+/* ---- rain streaks + ground splashes, wrapped round a point ahead of the camera ---- */
+export function rain(n){
+ const P=[],E=[];for(let i=0;i<n;i++){const p=[R(),R(),R()];P.push(...p,...p);E.push(0,1)}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('e',new T.Float32BufferAttribute(E,1));
+ const wrap=`vec3 c=cameraPosition-vec3(viewMatrix[0][2],0.,viewMatrix[1][2]);vec3 F=-vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);c=cameraPosition+F*15.;`;
+ const m=new T.LineSegments(g,plain({uniforms:{time,cover},vertexShader:`uniform float time;attribute float e;varying float a;void main(){${wrap}vec3 B=vec3(40.,15.,40.);vec3 p=position*B;p.xz=mod(p.xz-c.xz,B.xz)-B.xz*.5+c.xz;p.y=mod(p.y-time*(20.+position.x*6.),B.y);p+=e*vec3(.07,.75,.03);a=.25+.75*e;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,fragmentShader:`uniform float cover;varying float a;void main(){gl_FragColor=vec4(vec3(.62,.7,1.)*a*.26*(1.-cover),1.);}`}));
+ const Q=[],K=[],I=[],k=n/5|0;for(let i=0;i<k;i++){const p=[R(),R(),R()];for(const[x,y]of[[-1,-1],[1,-1],[1,1],[-1,1]]){Q.push(...p);K.push(x,y)}const o=i*4;I.push(o,o+2,o+1,o,o+3,o+2)}
+ const h=new T.BufferGeometry();h.setAttribute('position',new T.Float32BufferAttribute(Q,3));h.setAttribute('k',new T.Float32BufferAttribute(K,2));h.setIndex(I);
+ const s=new T.Mesh(h,plain({side:T.DoubleSide,uniforms:{time,cover},vertexShader:`uniform float time;attribute vec2 k;varying vec2 u;varying float l;void main(){${wrap}float t=time*2.6+position.y*9.,n=floor(t);l=fract(t);vec2 r=fract(position.xz+n*vec2(.37,.71))*30.;r=mod(r-c.xz,30.)-15.+c.xz;u=k;gl_Position=projectionMatrix*viewMatrix*vec4(r.x+k.x*(.05+l*.17),.07,r.y+k.y*(.05+l*.17),1.);}`,fragmentShader:`uniform float cover;varying vec2 u;varying float l;void main(){float d=length(u);float r=step(.62,d)*step(d,1.);gl_FragColor=vec4(vec3(.6,.72,1.)*r*(1.-l)*.5*(1.-cover),1.);}`}));
+ for(const o of[m,s])o.frustumCulled=false;return[m,s]}
+
+/* ---- steam: billboards rising from vents. list=[{p:Vector3,c:Color}] ---- */
+export function steam(L){
+ const P=[],K=[],H=[],Cc=[],I=[];L.forEach(({p,c})=>{for(let j=0;j<4;j++){const ph=j/4+R()*.1,o=P.length/3;for(const[x,y]of[[-1,-1],[1,-1],[1,1],[-1,1]]){P.push(p.x,p.y,p.z);K.push(x,y);H.push(ph);Cc.push(c.r,c.g,c.b)}I.push(o,o+1,o+2,o,o+2,o+3)}});
+ const g=new T.BufferGeometry();const s=(k,a,n)=>g.setAttribute(k,new T.Float32BufferAttribute(a,n));s('position',P,3);s('k',K,2);s('h',H,1);s('c',Cc,3);g.setIndex(I);
+ const m=new T.Mesh(g,plain({blending:T.NormalBlending,uniforms:{time},vertexShader:`uniform float time;attribute vec2 k;attribute float h;attribute vec3 c;varying vec2 u;varying float l,d;varying vec3 q;void main(){l=fract(time*.28+h);u=k;q=c;vec3 p=position+vec3(sin(time*.6+h*9.)*l*.9,l*4.2,0.);vec4 v=viewMatrix*vec4(p,1.);v.xy+=k*(.5+l*1.7);d=-v.z;gl_Position=projectionMatrix*v;}`,fragmentShader:`varying vec2 u;varying float l,d;varying vec3 q;${fogF}void main(){vec2 p=floor(u*7.)/7.;float a=smoothstep(1.,.1,length(p+vec2(sin(l*5.+p.y*4.)*.15,0.)));gl_FragColor=vec4(q,a*.34*smoothstep(0.,.15,l)*(1.-l)*fk(d)*smoothstep(2.,7.,d));}`}));m.frustumCulled=false;return m}
+
+/* ---- motorway traffic: cars slide along a straight line and wrap round ---- */
+export function traffic(a,dir,len,n){
+ const b=new Batch(),X=V(-dir.z,0,dir.x);for(let i=0;i<n;i++){const q=i%2?1:-1,m=new T.Matrix4().makeBasis(dir.clone().multiplyScalar(q).cross(V(0,1,0)).negate(),V(0,1,0),dir.clone().multiplyScalar(q));m.setPosition(a.clone().addScaledVector(X,q*(i%3?3.4:1.4)));
+  const sp=q*(12+(i%3?0:6)),off=(i+R()*.6)/n*len,k=['#4a3a78','#7a2a58','#245a78','#6a6a80'][i%4];const z=b.n,tall=i%5==0;
+  b.box(m,0,.7+(tall?.6:0),0,2,tall?2.2:1,tall?7:4,C(k,.5));if(!tall)b.box(m,0,1.4,-.2,1.6,.6,2,C('#b8dcff',.5));
+  for(const s of[-.7,.7]){b.box(m,s,.7,(tall?3.5:2)+.05,.45,.3,.1,C('#fff3d0',5));b.box(m,s,.75,-(tall?3.5:2)-.05,.5,.25,.1,C('#ff2030',4))}for(let j=z;j<b.n;j++)b.F[j]=Math.floor(off)*1000+sp+500}
+ const m=b.mesh(null);m.material=new T.ShaderMaterial({uniforms:{time,D:{value:dir},L:{value:len}},vertexShader:`uniform float time,L;uniform vec3 D;attribute float fx;varying vec3 c;varying float d;void main(){c=color;float off=floor(fx/1000.),sp=fx-off*1000.-500.;vec3 p=position+D*(mod(off+sp*time,L)-L*.5);vec4 v=viewMatrix*vec4(p,1.);d=-v.z;gl_Position=projectionMatrix*v;}`,fragmentShader:`varying vec3 c;varying float d;${fogF}void main(){gl_FragColor=vec4(mix(vec3(.07,.012,.105),c,fk(d*.8)),1.);}`,vertexColors:true});m.frustumCulled=false;return m}
+
+/* ---- monorail train: one mesh, slid along its line from update() ---- */
+export function train(mat){const b=new Batch();b.tile=1;const I=new T.Matrix4();
+ for(let i=0;i<4;i++){const z=-i*10.4;b.box(I,0,1.7,z,2.7,2.3,9.8,C('#e9e6f5'),.22);b.box(I,0,.45,z,2.2,.5,9.4,C('#3a3458'),.1);b.box(I,0,.75,z,2.76,.3,9.82,C('#ff2fa0'),.9);b.box(I,0,3,z,2.1,.35,9,C('#8f88b8'),.15);
+  for(let k=-3;k<=3;k++)b.box(I,0,2.05,z+k*1.32,2.8,1,1.05,C('#ffe7a8',1.5),.9);b.box(I,0,.5,z,1.4,.3,8,C('#19e6ff',2),1,{bottom:1})}
+ b.box(I,0,1.7,5.2,2.2,1.5,.7,C('#e9e6f5'),.22);b.box(I,0,2.1,5.56,1.9,.8,.1,C('#7fd8ff',1),.9);for(const x of[-.75,.75])b.box(I,x,1.15,5.6,.45,.25,.1,C('#ffffff',5),1);
+ b.box(I,0,1.2,-36.2,2,.4,.2,C('#ff2030',4),1);return b.mesh(mat)}
+
+/* ---- arcade hologram: a drifting jellyfish drawn as light ---- */
+export function hologram(){
+ const G=new T.Group(),pr=[[0,5.2],[2.2,4.9],[4.2,4],[5.6,2.6],[6.3,1],[6.4,-.3],[5.7,-.9],[6,-1.6]].map(p=>new T.Vector2(...p)),d=new T.LatheGeometry(pr,28).toNonIndexed(),P=[...d.attributes.position.array],N=[...d.attributes.normal.array],K=[],A=[];for(let i=0;i<P.length/3;i++){K.push(0);A.push(Math.atan2(P[i*3+2],P[i*3]))}
+ for(let t=0;t<11;t++){const a=t/11*6.283,inner=t%3==0,r=inner?1.6:5,w=inner?.75:.32,L=inner?9:14+(t%2)*4,n=16;for(let i=0;i<n;i++){const f=j=>{const k=j/n;return[[Math.cos(a)*r,-1-k*L,Math.sin(a)*r],k,w*(1-k*.75)]};const[p,k,e]=f(i),[q,l,h]=f(i+1),X=[-Math.sin(a),0,Math.cos(a)],v=(c,s,z)=>[c[0]+X[0]*s*z,c[1],c[2]+X[2]*s*z];
+  for(const[c,z]of[[v(p,-1,e),k],[v(p,1,e),k],[v(q,1,h),l],[v(p,-1,e),k],[v(q,1,h),l],[v(q,-1,h),l]]){P.push(...c);N.push(Math.cos(a),0,Math.sin(a));K.push(Math.max(.001,z));A.push(a+t*.7)}}}
+ const g=new T.BufferGeometry(),s=(k,a,n)=>g.setAttribute(k,new T.Float32BufferAttribute(a,n));s('position',P,3);s('normal',N,3);s('k',K,1);s('a',A,1);
+ const m=new T.Mesh(g,plain({side:T.DoubleSide,uniforms:{time},vertexShader:`uniform float time;attribute float k,a;varying vec3 n,v;varying float K,Y,Z,d;void main(){K=k;Z=a;Y=position.y;vec3 p=position;float b=sin(time*1.7+min(p.y,0.)*.35);
+  if(k<=0.){p.xz*=1.+b*.09*smoothstep(4.,-1.,p.y);p.y*=1.-b*.05;}else{p.xz*=1.+b*.08;p.x+=sin(k*6.-time*2.2+a)*k*1.9;p.z+=cos(k*5.-time*1.9+a*1.7)*k*1.9;p.y*=1.+b*.03;}
+  p.y+=sin(time*.8)*.7;vec4 w=modelMatrix*vec4(p,1.);n=normalize(mat3(modelMatrix)*normal);v=normalize(cameraPosition-w.xyz);vec4 q=viewMatrix*w;d=-q.z;gl_Position=projectionMatrix*q;}`,
+  fragmentShader:`uniform float time;varying vec3 n,v;varying float K,Y,Z,d;${fogF}void main(){float f=1.-abs(dot(normalize(n),v));vec3 c;float L;if(K<=0.){c=mix(vec3(.1,.95,1.),vec3(1.,.2,.75),smoothstep(3.6,-1.4,Y));L=.2+1.5*pow(f,1.6)+.75*step(.86,sin(Z*14.))+.9*step(.9,sin(Y*3.2+sin(Z*7.)*.6));}
+   else{c=mix(vec3(1.,.25,.8),vec3(.35,.4,1.),K);L=(1.35-K)*1.1+.9*step(.93,fract(K*2.-time*.5));}
+   L*=.72+.28*step(.35,fract(Y*2.6-time*.9));L*=.93+.07*sin(time*41.);gl_FragColor=vec4(c*L*1.35*fk(d*.6),1.);}`}));m.frustumCulled=false;G.add(m);
+ return G}
+
+/* ---- crowd: instanced fans with neon umbrellas, bobbing in the shader. list=[{m:Matrix4}] ---- */
+export function crowds(){
+ const mk=umb=>{const b=new Batch(),I=new T.Matrix4();b.box(I,0,.62,0,.52,.8,.36,C('#fff',.5),.12);b.box(I,0,.15,0,.4,.3,.3,C('#fff',.12),0);b.box(I,0,1.24,0,.4,.42,.38,C('#ffd0a8',.9),.16);b.box(I,0,1.47,-.02,.44,.14,.42,C('#fff',.25),.1);
+  if(umb){b.box(I,.3,1.4,.05,.04,1.3,.04,C('#fff',.3));b.geo(new T.ConeGeometry(.92,.42,7,1,true),new T.Matrix4().makeTranslation(.2,2.15,.05),C('#fff',.95),.42)}else{for(const s of[-1,1]){b.box(I,s*.36,1.25,.05,.14,.62,.16,C('#fff',.5),.12)}b.box(I,.38,1.78,.05,.1,.5,.1,C('#fff',2.6),1)}
+  return b.mesh(null).geometry};
+ const G0=MB.geo('neon',1.78,1),geo=[G0,G0],mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.7,flatShading:true,side:T.DoubleSide});
+ mat.onBeforeCompile=s=>{s.uniforms.time=time;s.uniforms.cheer=cheer;s.vertexShader='uniform float time,cheer;attribute float fx;varying float vFx;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFx=fx;{float h=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9,78.2)))*437.5);transformed.y+=abs(sin(time*(4.5+h*2.5)+h*20.))*.2*cheer;transformed.x+=sin(time*3.+h*20.)*.05*position.y;}');s.fragmentShader='varying float vFx;\n'+s.fragmentShader.replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=diffuseColor.rgb*vFx;')};
+ const cols=['#ff2fa0','#19e6ff','#ffd23e','#7dff5a','#b86bff','#ff6a2b','#fff0e0'].map(c=>new T.Color(c));
+ return(list,umb)=>{const m=new T.InstancedMesh(geo[umb?1:0],mat,list.length);list.forEach((x,i)=>{m.setMatrixAt(i,x);m.setColorAt(i,cols[R()*7|0])});m.computeBoundingSphere();return m}}
+
+/* ---- street tram / metro car: 9.6 m long, nose along +z. Two colours, lit windows ---- */
+export function tram(mat,cars=2,a='#d8303a',b='#fff0d8'){const g=new Batch(),I=new T.Matrix4();g.tile=1;for(let i=0;i<cars;i++){const z=(i-(cars-1)/2)*10;g.box(I,0,1.1,z,2.7,1.3,9.7,C(a),.35,{bottom:1});g.box(I,0,2.35,z,2.6,1.25,9.5,C(b),.25);g.box(I,0,3.15,z,2.7,.4,9.7,C(a),.35);g.box(I,0,3.5,z,1.6,.4,6,C('#6a6294'),.15);g.box(I,0,.35,z,2.2,.5,8.4,C('#2a2440'),.1);
+  for(let k=-3;k<=3;k++)g.box(I,0,2.35,z+k*1.28,2.66,.95,1,C('#ffe2a0',1.5),.9);for(const e of[-1,1]){g.box(I,0,2.35,z+e*4.78,2,.9,.1,C('#bfe8ff',1.3),.9);for(const x of[-.85,.85])g.box(I,x,1.15,z+e*4.88,.45,.35,.1,e>0?C('#fff6d8',4):C('#ff2030',4),1)}}
+ const m=g.mesh(mat);m.matrixAutoUpdate=true;return m}

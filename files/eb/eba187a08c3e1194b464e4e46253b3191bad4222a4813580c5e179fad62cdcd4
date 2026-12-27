@@ -1,0 +1,273 @@
+// CLOUDBREAK TEMPLE: ruined temple city on floating islands above a sea of clouds. The wind carries you from island to island.
+//  s = metres along the lap (2345 m)
+//  2215- 150 festival plaza, stands, great temple     1345-1740 colonnade; FORK: right the Old Stone Path (road 1, falls into the clouds at half time),
+//   150- 520 aqueduct S (open side 322-384)                     left the Risen Isles (road 2, come up out of the clouds at half time)
+//   546- 572 LEAP 1, then open bridge                 1740-1834 bell shrine
+//   625- 930 horseshoe round the peak                 1834-1858 LEAP 2
+//   930-1120 windmill bridge (open 1012-1084)         1858-2096 wind tunnel
+//  1120-1345 garden terraces                          2096-2122 LEAP 3, open bridge 2132-2200
+//  hidden: Waterfall Grotto (road 3) 621-1027 through the peak; Cloud Path (road 4, from half time) 227-494
+// Layout: sky_layout.js. Parts: sky_kit.js. Hazards: sky_haz.js.
+import {grand} from './grand.js';import HUGE from './big/sky.js';
+import * as MB from '../mobs.js';
+import {T,R,rr,ss,noise,fbm,tex,speck,std,add,box,cyl,ico,bake,inst,mat4} from '../util.js';
+import * as K from './sky_kit.js';import {POINTS,BRANCHES,WIDTHS,EDGES,HOLES,OLD,RISE} from './sky_layout.js';import {HAZARDS,makeHazards} from './sky_haz.js';import {roadkit,gateUp} from './roadkit.js';import {tidyLanes} from '../lanes.js';
+const {C,G,PAL}=K,V=(...a)=>new T.Vector3(...a),L90=Math.PI/2;
+const W=10,WALL=13.2,SEA=-8;     // usual half width and wall (w(s) and wl(s) say what they are at s), cloud level
+const FEST=['#f0503f','#ffc23c','#1fb5b0','#fff4e4'];
+// the falling and the rising islands: [from, to] in metres along their road
+const FALLS=[[64,94],[94,126],[126,158],[158,190],[190,222],[222,256]],RISES=[[50,88],[88,130],[130,172],[172,214],[214,258],[284,324],[324,362],[362,398]];
+
+function build({scene,track:tr,sky}){
+ K.resetKit();const L=tr.len,NC=20,CL=L/NC,ci=s=>Math.floor(tr.wrap(s)/CL)%NC,chunk=[...Array(NC)].map(()=>new T.Group()),matte=K.matte(),sign=K.signs();
+ const OP=tr.road(OLD),RI=tr.road(RISE),B1=tr.branches.find(b=>b.id=='grotto'),B2=tr.branches.find(b=>b.id=='cloudway'),w=s=>tr.W(s),wl=s=>tr.WL(s),hole=(s,P=tr)=>P.ho[P.ix(Math.round(P.wrap(s)/P.step))]>0,within=(s,a,b)=>s>=a&&s<=b;
+ let into=null; // while set, everything built goes into this group (moving islands)
+ const home=s=>into||chunk[ci(s)];
+ /* ================= islands ================= */
+ const gm=std('#fff',{map:tex(32,32,speck('#f4f4f4',['#fff','#dedede','#d2d2d2','#eaeaea'],600)),vertexColors:true,roughness:.95});
+ const samp=(P,a=0,b=P.len)=>P.p.map((p,i)=>[p.x,p.y,p.z,WALL-P.wl[i],i*P.step]).filter((p,i)=>i%3==0&&p[4]>=a&&p[4]<=b&&!P.ho[i]);
+ const road=[...samp(tr),...samp(B1),...samp(OP,0,FALLS[0][0]),...samp(OP,FALLS.at(-1)[1]),...samp(RI,0,RISES[0][0]),...samp(RI,RISES.at(-1)[1])],isles=[];
+ // y = level away from the road; yr = roads within +-yr of it shape the ground; hill(x,z,d) adds height; pave = stone out to this distance
+ const isle=(x,z,a,b,y,{yr=7,hill,pave=0,depth=24}={})=>{const o=rr(0,90),near=road.filter(p=>Math.abs(p[1]-y)<yr&&Math.hypot((p[0]-x)/a,(p[2]-z)/b)<1.5);
+  const out=t=>.86+.34*noise(Math.cos(t)*1.7+o,Math.sin(t)*1.7+o),tt=(X,Z)=>{const u=(X-x)/a,v=(Z-z)/b;return Math.hypot(u,v)/out(Math.atan2(v,u))};
+  const H=(X,Z)=>{let d=1e9,sw=0,sy=0;for(const p of near){const e=Math.hypot(p[0]-X,p[2]-Z)+p[3],w=1/(e*e*e+1);if(e<d)d=e;sw+=w;sy+=w*p[1]}const base=(sw?sy/sw:y)-1.25+.7*ss(WALL-2,WALL+2,d),k=ss(WALL+3,WALL+17,d),t=tt(X,Z);return[base*(1-k)+(y-.4+(hill?hill(X,Z,d):0)+(fbm(X*.06,Z*.06)-.4)*3)*k-ss(.85,1,t)*1.2,d]};
+  const rows=[0,.06,.12,.18,.25,.34,.45,.57,.7,.84,1],A=40,P=[],Q=[],U=[],c=new T.Color(),pts=[],ds=[];
+  for(const t of rows){const r=[];for(let i=0;i<A;i++){const q=(i/A)*6.2832,f=out(q)*t,X=x+Math.cos(q)*a*f,Z=z+Math.sin(q)*b*f,[h,d]=H(X,Z);r.push([X,h,Z,d])}pts.push(r)}
+  for(const[t,dy]of[[1.005,.7],[.93,3],[.8,8],[.6,15],[.34,21],[.1,27]]){const r=[];for(let i=0;i<A;i++){const q=i/A*6.2832,f=out(q)*t*(dy>1?.88+.26*noise(i*.7+o,dy):1),e=pts[10][i];r.push([x+Math.cos(q)*a*f,e[1]-dy*depth/24*(dy>1?.8+.45*noise(i*.5+o,dy*.4):1),z+Math.sin(q)*b*f,99])}pts.push(r)}
+  for(let j=0;j<pts.length-1;j++)for(let i=0;i<A;i++){const n=(i+1)%A,p=pts[j][i],q=pts[j][n],r=pts[j+1][i],s=pts[j+1][n];for(const t of[[p,q,r],[q,s,r]]){const e1=[t[1][0]-t[0][0],t[1][1]-t[0][1],t[1][2]-t[0][2]],e2=[t[2][0]-t[0][0],t[2][1]-t[0][1],t[2][2]-t[0][2]],nx=e1[1]*e2[2]-e1[2]*e2[1],ny=e1[2]*e2[0]-e1[0]*e2[2],nz=e1[0]*e2[1]-e1[1]*e2[0],up=Math.abs(ny)/(Math.hypot(nx,ny,nz)||1);
+    let k;if(j<10){const d=t[0][3];k=up<.72?['#ead9c4','#dcc3b2','#cdb0ac'][(i+j)%3]:d<pave?'#e6d8ca':['#8ecf60','#9dd66a','#82c45a'][(i*7+j*3)%3]}else k=K.STRATA[Math.min(7,j-10+(i%3==0?1:0))];c.set(k).multiplyScalar(rr(.94,1.06));for(const v of t){P.push(v[0],v[1],v[2]);U.push(v[0]/6,(v[2]+v[1])/6);Q.push(c.r,c.g,c.b)}}}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));g.setAttribute('color',new T.Float32BufferAttribute(Q,3));g.computeVertexNormals();const m=new T.Mesh(g,gm);m.receiveShadow=true;m.castShadow=yr==3.5;scene.add(m);
+  const I={x,z,a,b,H:(X,Z)=>H(X,Z)[0],tt,rim:q=>{const f=out(q);return V(x+Math.cos(q)*a*f,0,z+Math.sin(q)*b*f)}};isles.push(I);return I};
+ const PK=[534,-114],plaza=isle(4,24,50,102,22,{pave:30}),north=isle(40,-118,68,50,22,{pave:27}),
+  peak=isle(537,-166,97,97,23,{yr:9,depth:34,hill:(x,z)=>{const r=Math.hypot(x-PK[0],z-PK[1]);return 30*Math.pow(Math.max(0,1-r/21),.8)+2.5}}),
+  garden=isle(545,145,100,90,13.5,{hill:(x,z,d)=>2.5+5*ss(18,38,d)}),colA=isle(396,211,42,36,12.5,{hill:()=>1}),colB=isle(184,216,52,40,15,{hill:()=>1}),bell=isle(90,246,50,45,15.5,{pave:24,hill:()=>.5}),tun=isle(42,394,86,46,13,{yr:9,hill:()=>1});
+ // islets for the shrines beside the aqueduct
+ isle(200,-156,13,12,20,{yr:0,depth:20});isle(66,-186,15,13,18,{yr:0,depth:20});isle(326,-184,15,13,19,{yr:0,depth:20});
+ const ground=(x,z)=>{let h=null;for(const i of isles)if(i.tt(x,z)<.97){const y=i.H(x,z);if(h==null||y>h)h=y}return h};
+ const roadD=(x,z)=>{let d=1e9;for(const p of road){const e=Math.hypot(p[0]-x,p[2]-z)+p[3];if(e<d)d=e}return d};
+
+ /* ================= helpers ================= */
+ const occ=[],face=lat=>lat<0?L90:-L90,free=(x,z,r)=>occ.every(o=>Math.hypot(o[0]-x,o[1]-z)>o[2]+r);
+ // group at (s,lat). y = height above the road; without it the group stands on the island. +Z looks at oncoming karts; r reserves space
+ const at=(s,lat,{y,yaw=0,sink=.25,r=0,road=tr}={})=>{const g=new T.Group();road.put(g,s,lat,0,yaw,true);if(y==null){const h=ground(g.position.x,g.position.z);if(h!=null)g.position.y=h-sink}else g.position.y+=y;if(r)occ.push([g.position.x,g.position.z,r]);home(road==tr?s:tr.mainS(road,s)).add(g);return g};
+ const spot=(x,z,ry=0,{y,r=0,sink=.25}={})=>{const g=new T.Group(),h=y??ground(x,z)??0;g.position.set(x,h-sink,z);g.rotation.y=ry;if(r)occ.push([x,z,r]);home(tr.nearMain(x,z).s).add(g);return g};
+ // extruded strip along road P. pts(s,i)=[[lat,y,colour|fn(i)],...] or null for a gap; q mirrors it; the colour belongs to the span ending there. There is never anything across a leap
+ const pc=new Map(),hex=c=>{if(!pc.has(c))pc.set(c,new T.Color(c));return pc.get(c)};
+ const strip=(P,s0,s1,q,pts,mat=matte,{vs=6,cast=false,step=3,road=0,skip,out}={})=>{const n=Math.max(1,Math.round((s1-s0)/step)),dl=(s1-s0)/n,F=typeof pts=='function'?pts:()=>pts,f=q<0?-1:1;let B=null,cur=null;
+  const flush=()=>{if(!B)return;if(B.P.length){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(B.P,3));g.setAttribute('uv',new T.Float32BufferAttribute(B.U,2));g.setAttribute('color',new T.Float32BufferAttribute(B.C,3));g.computeVertexNormals();const m=new T.Mesh(g,mat);m.castShadow=cast;m.receiveShadow=true;cur.add(m);out?.push(m)}B=null};
+  for(let i=0;i<n;i++){const a=s0+i*dl,b=a+dl,m=(a+b)/2;if(hole(m,P)||skip?.(m)){flush();continue}const A=F(a,i),D=F(b,i);if(!A||!D||A.length!=D.length)continue;const c=home(P===tr?m:tr.mainS(P,m));if(c!=cur||!B){flush();cur=c;B={P:[],U:[],C:[]}}
+   const row=(r,s)=>{const o=P.at(s);return r.map(([l,y])=>[o.p.x+o.r.x*l*f,o.p.y+y,o.p.z+o.r.z*l*f])},p=row(A,a),k=row(D,b);let u=0;
+   for(let j=0;j<A.length-1;j++){const W1=u+Math.hypot(A[j+1][0]-A[j][0],A[j+1][1]-A[j][1])/vs;let cc=A[j+1][2];if(cc==null){u=W1;continue}if(typeof cc=='function')cc=cc(i);cc=hex(cc);const u0=road?(A[j][0]/P.W(a)+1)/2:u,u1=road?(A[j+1][0]/P.W(a)+1)/2:W1,v0=a/vs,v1=b/vs;
+    const t=[[p[j],u0,v0],[p[j+1],u1,v0],[k[j],u0,v1],[p[j+1],u1,v0],[k[j+1],u1,v1],[k[j],u0,v1]];if(f<0){[t[1],t[2]]=[t[2],t[1]];[t[4],t[5]]=[t[5],t[4]]}for(const[a,x,y]of t){B.P.push(...a);B.U.push(x,y);B.C.push(cc.r,cc.g,cc.b)}u=W1}}flush()};
+ const edgeM=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),RK=roadkit({scene,tr,strip,W,edgeM});
+
+ /* ================= road, kerbs, deck ================= */
+ const vc={vertexColors:true},slab=std('#fff',{...vc,map:K.slabTex(),roughness:.8}),plank=std('#fff',{...vc,map:K.plankTex()}),glass=std('#fff',{...vc,map:K.glassTex(),roughness:.25,emissive:'#2fa8c8',emissiveIntensity:.35});
+ // [from, to, material, tint, metres per repeat, verge colour, kerb a, kerb b]
+ const Z=[[0,150,slab,'#b58d92',8,'#e6d3c0','#fff4e4','#f0503f'],[150,516,slab,'#8f97bd',8,'#dcd6da','#fff4e4','#1fa5b0'],[516,625,glass,'#ffffff',8,'#d6f4f6','#ffffff','#ffc23c'],[625,930,slab,'#a08fb4',8,'#e4d5cc','#fff4e4','#8a5ad0'],[930,1120,plank,'#c08a6c',5,'#c79a7c','#fff0d8','#e8743c'],[1120,1345,slab,'#c0997c',8,'#97cf68','#fff4e4','#ff86ae'],[1345,1740,slab,'#9f98a6',8,'#cfd2a0','#f4ece0','#8a86a8'],[1740,1858,slab,'#b87a7c',8,'#ecd8bc','#fff0c8','#d83a4a'],[1858,2096,slab,'#6d8f9e',8,'#8fc4c4','#fff4e4','#f0a03c'],[2096,2215,glass,'#ffffff',8,'#d6f4f6','#ffffff','#ffc23c'],[2215,L,slab,'#b58d92',8,'#e6d3c0','#fff4e4','#f0503f']];
+ const lip=i=>(i>>1)%2?'#ffe04a':'#ff3b2e',out=(s,q)=>tr.dropAt(s,q)?w(s)+1.2:wl(s)+1.1;
+ for(const[a,b,m,c,vs,vg,k1,k2]of Z){strip(tr,a,b,0,s=>[[-w(s),0],[0,0,c],[w(s),0,c]],m,{vs,road:1});
+  for(const f of[-1,1]){strip(tr,a,b,f,(s,i)=>{const u=w(s);if(RK.covered(s,f))return RK.duck(s,c,vg);
+    if(tr.dropAt(s,f))return[[u,0],[u+.7,-.04,'#fff6ea'],[u+1.2,-.1,'#d8c8c4'],[u+1.2,-1.1,'#c3b0b8'],[u+1.2,-2.3,'#a890a6'],[u+1.2,-2.31,'#a890a6'],[u+1.2,-2.32,'#a890a6']];
+    const x=wl(s),op=tr.open(s,f,.5);return[[u,0],[u+.1,op?-.05:.08,op?c:i%2?k1:k2],[u+.9,op?-.09:.05,op?c:i%2?k1:k2],[u+.92,op?-.1:-.05,vg],[x+.8,op?-.14:-.05,vg],[x+1.1,-.5,'#f4ede0'],[x+1.1,-2.3,'#cdbcc0']]},matte);
+   strip(tr,a,b,f,(s,i)=>tr.dropAt(s,f)?[[w(s)-.45,.03],[w(s)+.35,.03,lip(i)]]:null,edgeM,{step:2})}
+  strip(tr,a,b,0,s=>[[-out(s,-1),-2.3],[out(s,1),-2.3,'#a890a6']],matte)}
+ // zone joints: a gold sill across the road
+ for(const s of[150,516,625,930,1120,1345,1740,2215]){const g=at(s,0,{y:.02});add(g,box(2*w(s)+1.6,.03,.8),C('#fff0d2'));add(g,box(2*w(s)+1.6,.034,.24),C(PAL.gold))}
+ // start line and grid boxes
+ for(let r=0;r<3;r++)for(let i=0;i<30;i++){const g=at(-1+r*.85,-12.33+i*.85,{y:.018});add(g,box(.85,.01,.85),C((i+r)%2?'#fff8ec':'#2a1c40'))}
+ for(let i=0;i<8;i++){const g=at(-7-i*3.9,(i%2?1:-1)*4.7,{y:.016});add(g,box(2.7,.01,.18),C('#fff6e0'),0,0,-1.6);for(const x of[-1.25,1.25])add(g,box(.18,.01,1.2),C('#fff6e0'),x,0,-1)}
+
+ /* ---------- the leaps: broken bridge ends, posts and banners in the wind, chevrons on the road, clouds below ---------- */
+ const M0=[],streak=[],under=(P,s,l,y=-11)=>M0.push(mat4(P.at(s,l,y+rr(-1.5,1)).p,rr(0,6),rr(4.5,7),rr(2,3)));
+ const leap=(P,h)=>{const W0=P.WL(h.from);for(const[s,d]of[[h.from,1],[h.to,-1]]){const g=at(s,0,{y:0,road:P});for(let x=-W0;x<=W0;x+=1.5){const k=rr(.5,1.5);add(g,box(1.5,rr(1.6,3.6),k),C(['#d9ccd0','#c3b0b8','#ece4e0'][R()*3|0]),x,-1.2-rr(.1,.5),-d*(k/2-.3),0,rr(-.15,.15),0)}for(let i=0;i<6;i++)add(g,K.rock(rr(.8,1.6),1,0),C(['#b99bab','#a088b4','#dcc3b2'][i%3]),rr(-W0,W0),-rr(3,6),d*rr(.5,2.5));
+   strip(P,d>0?s-1.4:s,d>0?s:s+1.4,0,()=>[[-P.W(s),.035],[P.W(s),.035,'#ff3b2e']],edgeM,{step:.7})}
+  for(const s of[h.from-2.5,h.to+4])for(const q of[-1,1]){const g=at(s,q*(P.WL(s)+.7),{y:0,road:P});add(g,cyl(.3,.42,10,7),C(PAL.coral),0,4.5,0);add(g,ico(.55,0),C(PAL.gold),0,9.8,0);add(g,box(1.3,1.6,1.3),C(PAL.stone),0,.3,0);
+   // long streamers that blow towards the next island: they show the wind
+   for(const[y,l,c]of[[9,5.4,'#f0503f'],[7.2,4.4,'#ffc23c'],[5.4,3.6,'#1fb5b0']]){const m=add(g,K.flagGeo(l,.95,c),K.cloth(),0,y,-.2,0,L90);m.castShadow=false}}
+  const W1=P.W(h.from)-1.5;for(const s of[h.from-33,h.from-25,h.from-17]){const g=at(s,0,{y:.03,road:P});for(const q of[-1,1])add(g,box(4.4,.012,1),new T.MeshBasicMaterial({color:'#1fb5b0'}),q*1.75,0,0,0,-q*.5)}
+  for(let s=h.from+2;s<h.to;s+=7)for(let l=-W0-4;l<=W0+4;l+=9)under(P,s,l);streak.push([P,h.from-22,h.to+26,W0])};
+ for(const h of HOLES)leap(tr,h);
+ for(const e of EDGES){for(const s of[e.from,e.to]){const g=at(s+(s==e.from?-1:1),e.side*(w(s)+1.6),{y:0});add(g,cyl(.5,.7,3.2,7),C(PAL.stone),0,1.3,0);for(let i=0;i<3;i++)add(g,cyl(.62,.62,.34,7),C(i%2?'#ffffff':'#ff3b2e'),0,.8+i*.7,0);K.lantern(g,0,3.4,0,1.5,'#ff8a4a')}for(let s=e.from+6;s<e.to;s+=12)under(tr,s,e.side*rr(19,24),-10)}
+
+ /* ---------- walls: parapets by zone. holes are left at branch mouths and leaps ---------- */
+ const low=(c,cap,h=.95)=>s=>{const x=wl(s);return[[x,-.05],[x+.04,h,c],[x-.12,h,cap],[x-.12,h+.26,cap],[x+.85,h+.26,cap],[x+.85,h,cap],[x+.78,-.2,c]]},nowall=(s,q)=>tr.open(s,q,.6)||tr.dropAt(s,q)||hole(s);
+ const wall=(a,b,p,sides=[-1,1])=>{for(const q of sides)strip(tr,a,b,q,(s,i)=>nowall(s,q)?null:p(s,i,q),matte,{cast:true,step:2})};
+ const posts=(a,b,step,fn,sides=[-1,1],o=.4)=>{for(const q of sides)for(let s=a+step/2;s<b;s+=step)if(!tr.open(s,q,1.2)&&!nowall(s,q)&&!hole(s+2)&&!hole(s-2))fn(at(s,q*(wl(s)+o),{y:0}),q,s)};
+ wall(0,150,low('#fff2e2',PAL.coral));wall(2215,L,low('#fff2e2',PAL.coral));posts(-125,145,8,(g,q,s)=>{add(g,box(1.1,1.7,1.1),C(PAL.stone),0,.8,0);add(g,ico(.46,0),C(PAL.gold),0,2,0)});
+ wall(150,516,low('#ece6e6','#28a8b0',.9));
+ for(const[a,b]of[[516,625],[2122,2215]]){wall(a,b,s=>{const x=wl(s);return[[x,-.05],[x+.05,1.15,'#a9ecf2'],[x-.05,1.2,PAL.gold],[x-.05,1.42,PAL.gold],[x+.4,1.42,PAL.gold],[x+.35,-.1,'#8fdce8']]});posts(a,b,8,(g,q)=>{add(g,box(.5,2.3,.5),C('#fffaf0'),0,1,0);K.lantern(g,0,2.75,0,.9,'#ffd890')});for(let s=a+4;s<b;s+=8)if(!hole(s))for(const q of[-1,1])add(at(s,q*(w(s)-2),{y:0}),new T.OctahedronGeometry(.9),C('#8fe6ee',{emissive:'#2fa8c8',emissiveIntensity:.5}),0,-4,0,0,0,0,1,2.6,1)}
+ wall(625,930,low('#f4e9dc','#8a5ad0',.8));posts(640,925,11,(g,q)=>{add(g,cyl(.16,.2,5,6),C(PAL.coral),0,2.4,0);add(g,ico(.3,0),C(PAL.gold),0,5,0);const m=add(g,K.bannerGeo(1.3,2.9,'#8a5ad0','#ffd86a'),K.cloth(),-q*.7,4.6,0);m.castShadow=false},[1]);
+ wall(930,1120,low('#a8644a',PAL.coral,.8));posts(930,1120,7,(g)=>{add(g,box(.6,2.1,.6),C('#8a4a38'),0,.9,0);add(g,box(.8,.2,.8),C(PAL.gold),0,2,0)});
+ // garden hedge with blossom, colonnade rubble wall, shrine wall
+ wall(1120,1345,(s,i,q)=>{const x=wl(s),h=1.15+.35*noise(s*.3,q);return[[x-.1,-.1],[x,h,'#4f9c4c'],[x+.5,h+.25,i=>['#6fbb54','#ff9fc0','#7cc45e'][i%3]],[x+1.2,h,'#5fae52'],[x+1.3,-.4,'#4f9c4c']]});
+ wall(1345,1740,(s,i,q)=>{const x=wl(s),h=.8+1.2*Math.pow(noise(s*.27+q*9,2),2);return[[x,-.05],[x,h,'#e4dad2'],[x+1,h+.1,'#f8f0e6'],[x+1,-.4,'#c3b4bd']]});
+ wall(1740,1834,low('#c23a48','#ffe0a0',1));posts(1740,1834,8,(g)=>{add(g,box(1,2,1),C(PAL.stone),0,.9,0);add(g,K.roofGeo(1.7,1.7,.7),C(PAL.roof),0,1.95,0);add(g,cyl(.22,.42,.55,7),C(PAL.gold),0,3,0)});
+
+ /* ---------- arches below the bridges ---------- */
+ const viaduct=(a,b,span,rise,c,c2)=>{const n=Math.max(1,Math.round((b-a)/span)),d=(b-a)/n,f=s=>{const u=((s-a)/d%1+1)%1*2-1;return -2.3-rise*(1-Math.sqrt(Math.max(0,1-u*u*.92)))};
+  for(const q of[-1,1])strip(tr,a,b,q,s=>[[out(s,q),-2.25],[out(s,q),f(s)-.5,c]],matte,{cast:true,step:d/6});strip(tr,a,b,0,s=>[[-out(s,-1),f(s)-.5],[out(s,1),f(s)-.5,c2]],matte,{step:d/6});
+  for(let i=0;i<=n;i++){const s=a+i*d;if(hole(s+1)||hole(s-1))continue;const p=tr.at(s).p,X=Math.min(out(s,-1),out(s,1)),g=at(s,0,{y:0}),h=p.y-SEA-2;add(g,box(2*X+.6,1.1,3),C(c2),0,-3-rise,0);for(const x of[-X+2,X-2]){add(g,box(3.6,h-rise-3,2.2),C(c),x,-3-rise-(h-rise-3)/2,0);add(g,box(4.2,1,2.8),C(c2),x,-rise-h*.45,0)}}};
+ viaduct(158,516,17.9,7,'#ece4e0','#b9a8bc');viaduct(574,634,20,6,'#d9ecee','#a8c0d0');viaduct(944,1100,19.5,6,'#d8b49c','#9a7486');viaduct(1494,1622,18.3,5,'#e4dad2','#b3a4b4');viaduct(1796,1832,18,5,'#eadccf','#b39cb0');viaduct(2024,2094,17.5,5,'#cfe0e4','#8aa8b4');viaduct(2124,2230,17.7,6,'#d9ecee','#a8c0d0');
+ // water running along the outside of the aqueduct, spilling through spouts
+ const wq=(s,q)=>tr.open(s,q,3)||tr.dropAt(s,q)||tr.dropAt(s+4,q)||tr.dropAt(s-4,q);for(const q of[-1,1]){strip(tr,166,508,q,s=>wq(s,q)?null:[[wl(s)+.8,.35],[wl(s)+3,.35,i=>i%3?'#4cc4e0':'#a8f0f6']],C('#fff',{vertexColors:true,roughness:.15,emissive:'#1888a8',emissiveIntensity:.35}));strip(tr,166,508,q,s=>wq(s,q)?null:[[wl(s)+3,.3],[wl(s)+3,.7,'#fff'],[wl(s)+3.6,.7,'#fff4e8'],[wl(s)+3.6,-2.6,'#d9ccd0'],[wl(s)+1,-3.4,'#b39cb0']],matte,{cast:true})}
+ const falls=[],fall=(p,dir,w,h,out=1.4)=>{const o=dir.clone().normalize(),side=V(-o.z,0,o.x),L=[p.clone()];for(let i=1;i<=6;i++){const k=i/6;L.push(p.clone().addScaledVector(o,out*Math.sqrt(k)*2).add(V(0,-h*k*k,0)))}falls.push(K.fallGeo(L,side,w))};
+ for(let s=176;s<505;s+=23)for(const q of[-1,1]){if(wq(s,q))continue;const a=tr.at(s,q*(wl(s)+3.7),.5);fall(a.p,a.r.clone().multiplyScalar(q),2,a.p.y-SEA+4)}
+
+ const finialRow=(g,y)=>{for(const x of[-9,0,9])K.finial(g,y,1,x,0)};
+ /* ================= zones ================= */
+ const people=[...Array(NC)].map(()=>[]),addP=(s,p,ry)=>people[ci(s)].push(mat4(p,ry,rr(1,1.2)));
+ const crowdRow=(s0,s1,q,o,step)=>{for(let s=s0;s<s1;s+=step*rr(.7,1.4)){if(tr.open(s,q,2)||nowall(s,q))continue;const a=tr.at(s,q*(wl(s)+o)+rr(-.5,.5)),y=ground(a.p.x,a.p.z);const f=a.r.clone().multiplyScalar(-q);addP(s,V(a.p.x,Math.max(y??-99,a.p.y-.1),a.p.z),Math.atan2(f.x,f.z)+rr(-.4,.4))}};
+ const bunt=(s,a,b,sag=1)=>{const m=new T.Mesh(K.bunting(a,b,sag,FEST),K.cloth());m.receiveShadow=true;home(s).add(m)};
+ const chev=(s,q,c=1.5)=>{const g=at(s,q*(wl(s)+c),{y:0,yaw:-q*.6});for(const x of[-1.4,1.4])add(g,box(.18,3,.18),C('#7a4a46'),x,1.2,-.1);add(g,box(4.3,1.8,.16),C(PAL.coral),0,2.7,-.02);add(g,K.signGeo('chev',4.1,1.55,q>0?0:.5,q>0?.5:0),sign,0,2.7,.08)};
+ // chevrons on the outside of every bend, found from the curve of the road
+ {let last=-99;for(let s=80;s<L-60;s++){const k=tr.curv[tr.ix(Math.round(s/tr.step))],q=-Math.sign(k);if(Math.abs(k)<1/75||s-last<10.5||tr.open(s,q,4)||nowall(s,q)||hole(s+4)||hole(s-4))continue;last=s;chev(s,q,within(s,150,516)?4.8:within(s,1870,2060)?-.2:1.5)}}
+ // --- start gate
+ {const X=wl(0),g=at(0,0,{y:0});K.gate(g,X+1.6,11.5,{});add(g,box(2*X+1,3.4,.6),C('#0f8f98'),0,7,0);for(const z of[-1,1])add(g,K.signGeo('start',2*X,3.05),sign,0,7,z*.33,0,z<0?Math.PI:0);for(let i=0;i<5;i++)add(g,cyl(.26,.26,.34,10),G('#ffb52e',1.8),(i-2)*1.2,4.9,.15,L90);for(const q of[-1,1])K.lantern(g,q*(X-1),5.4,.2,1.4)}
+ // --- terraced stands with crowd
+ for(const[s0,q]of[[-52,-1],[-29,-1],[23,-1],[-40,1]]){const n=5,len=20,g=at(s0,q*(wl(s0)+3),{y:0,yaw:face(q)});for(let i=0;i<n;i++){add(g,box(len,2.5+i*.9,1.8),C(i%2?PAL.stone2:PAL.stone),0,(i*.9+1)/2-.75,-i*1.8-.9);add(g,box(len,.12,.5),C(PAL.roof),0,i*.9+1.08,-i*1.8-.4)}
+  add(g,box(len+.3,1.15,.2),C(PAL.coral),0,.6,.15);for(let i=0;i<3;i++)add(g,K.signGeo(['ad1','ad2','ad3'][i],len/3-.3,1),sign,(i-1)*len/3,.62,.27);for(const x of[-len/2,0,len/2])add(g,cyl(.2,.25,9.5,6),C(PAL.coral),x,4,-9.6);K.roof(g,len+3,8,2.6,8.6,0,-7);
+  g.updateMatrixWorld(true);for(let i=0;i<n;i++)for(let x=-len/2+.8;x<len/2-.4;x+=1.7)if(R()<.42){const p=g.localToWorld(V(x+rr(-.2,.2),i*.9+1.12,-i*1.8-.8)),f=g.localToWorld(V(x,0,9)).sub(p);addP(s0,p,Math.atan2(f.x,f.z)+rr(-.3,.3))}occ.push([g.position.x,g.position.z,13])}
+ crowdRow(6,70,1,2,3);crowdRow(-18,-4,1,2,2);crowdRow(42,70,-1,2,2.2);crowdRow(90,140,1,2.2,4);
+ {const ms=[-74,-56,-38,-20,20,40,60],P=(s,q)=>tr.at(s,q*(wl(s)+1),8.6).p;for(const s of ms)for(const q of[-1,1]){const g=at(s,q*(wl(s)+1),{y:0});add(g,cyl(.13,.18,9.4,6),C(PAL.coral),0,4.4,0);add(g,ico(.36,0),C(PAL.gold),0,9.3,0);const m=add(g,K.flagGeo(2.2,1.3,FEST[(s+90)%4|0]),K.cloth(),.1,8.2,0);m.castShadow=false}ms.forEach((s,i)=>{bunt(s,P(s,-1),P(s,1),1);if(i<ms.length-1&&s!=-20)for(const q of[-1,1])bunt(s,P(s,q),P(ms[i+1],q),.9)})}
+ // stalls, pagodas and the sun-disc fountain round the plaza
+ for(const[s,l,n]of[[-80,-29,4],[8,29,5],[52,-29,4],[-70,29,3],[-20,31,3]])K.pagoda(at(s,l,{r:6}),n,6.4);
+ for(let i=0;i<7;i++){const s=12+i*8,g=at(s,wl(s)+6,{yaw:-L90,r:3});add(g,box(3.6,1,1.4),C('#a0583c'),0,.6,.5);for(const x of[-1.7,1.7])add(g,box(.14,2.8,.14),C(PAL.coral),x,1.4,0);K.roof(g,4.6,3.4,1.1,2.8,0,0,[PAL.coral,PAL.roof,PAL.gold][i%3]);for(let k=0;k<6;k++)add(g,ico(.22,0),C(FEST[k%3]),-1.3+k*.5,1.25,.5);K.lantern(g,0,2.2,1.4,.8)}
+ {const FX=52,FZ=-84,g=spot(FX,FZ,0,{r:12});add(g,cyl(9,9.4,1.6,14),C(PAL.stone),0,.4,0);add(g,cyl(8.2,8.2,.1,14),C('#58cbe6',{roughness:.1,emissive:'#1888a8',emissiveIntensity:.4}),0,1.22,0);for(const[y,r]of[[2.6,3.4],[5,2.2]]){add(g,cyl(r,r*.5,.8,10),C(PAL.stone2),0,y,0);for(let i=0;i<4;i++){const a=i*L90+.4;fall(V(FX+Math.cos(a)*r,g.position.y+y+.3,FZ+Math.sin(a)*r),V(Math.cos(a),0,Math.sin(a)),1.6,y-1,.5)}}add(g,cyl(.8,1.2,5,8),C(PAL.stone),0,2.8,0);add(g,new T.TorusGeometry(2.6,.45,6,18),C(PAL.gold,{metalness:.3,roughness:.4}),0,9,0,0,.6);add(g,ico(1.3,1),G('#ffd060',1.5),0,9,0);for(let i=0;i<8;i++)add(g,new T.ConeGeometry(.45,1.5,4),C(PAL.gold),Math.sin(i*.785)*3.6*Math.cos(.6),9+Math.cos(i*.785)*3.6,-Math.sin(i*.785)*3.6*Math.sin(.6),0,.6,-i*.785)}
+ // --- the great temple, dead ahead of the start straight
+ {const g=spot(4,-146,.08,{r:20,y:22});K.temple(g,{w:32,d:16,h:10,steps:5,tiers:3})}K.pagoda(spot(-30,-122,0,{r:6}),6,7.5);K.pagoda(spot(36,-146,0,{r:6}),5,7);K.pagoda(spot(70,-146,0,{r:6}),3,6);
+ // --- shrines on the islets beside the aqueduct
+ K.temple(spot(200,-156,0,{r:6}),{w:9,d:7,h:4.4,tiers:2});K.pagoda(spot(66,-186,0,{r:5}),5,5.6);K.pagoda(spot(326,-184,0,{r:5}),4,5.6);
+ // arcade of banner columns along the aqueduct, arches over it
+ for(let s=172,i=0;s<510;s+=15,i++)for(const q of[-1,1]){if(tr.open(s,q,5)||wq(s,q))continue;const g=at(s,q*(wl(s)+4.6),{y:0}),h=7.6;K.column(g,h,0,0,.62,{y:-1.5});K.lantern(g,0,7.7,0,1.2,'#ffd890');const m=add(g,K.bannerGeo(1.7,4.4,i%2?'#f0503f':'#1fb5b0','#ffe0a0'),K.cloth(),-q*1.5,6.2,0);m.castShadow=false;add(g,box(2.6,.2,.2),C(PAL.gold),-q*1.1,6.25,0)}
+ for(const s of[218,300,404,474]){const X=wl(s),g=at(s,0,{y:0});for(const q of[-1,1]){add(g,box(2.2,11,2.2),C(PAL.stone),q*(X+2),4.6,0);add(g,box(2.6,.5,2.6),C(PAL.coral),q*(X+2),7,0)}for(let i=0;i<7;i++){const u=(i-3)/3.5;add(g,box(4.4,1.7,2),C(i%2?PAL.stone:PAL.stone2),u*(X+1.6),11.2-u*u*2.2,0,0,0,-u*.36)}add(g,box(2*X+7,.6,2.8),C(PAL.roof),0,12.6,0);finialRow(g,13)}
+ for(const s of[660,790,905]){const g=at(s,0,{y:0});K.gate(g,wl(s)+1.5,11.5,{c:'#8a5ad0'});for(const x of[-5,0,5]){const m=add(g,K.bannerGeo(2.2,2.6,'#ffc23c','#f0503f'),K.cloth(),x,9.3,.2);m.castShadow=false}}
+ // --- the peak: rock ribs, crown temple, falls
+ {const y0=ground(...PK),g=spot(...PK,Math.PI*.15,{y:y0-3,r:22});g.scale.setScalar(.75);K.temple(g,{w:13,d:11,h:7,tiers:3});for(let i=0;i<18;i++){const a=i*.349+rr(-.1,.1),r=rr(13,17),h=rr(6,17),m=spot(PK[0]+Math.cos(a)*r,PK[1]+Math.sin(a)*r,rr(0,6),{y:23});add(m,K.rock(1,1),C(['#ead9c4','#dcc3b2','#c9aab0','#b99bab'][i%4]),0,h*.5,0,0,0,0,3.6,h*.8,3.2)}
+  for(const a of[.5,2.3,3.9,5.3]){const d=V(Math.cos(a),0,Math.sin(a)),p=V(PK[0],0,PK[1]).addScaledVector(d,9.5);p.y=y0-6;fall(p,d,3.6,y0-28,4)}for(let i=0;i<9;i++){const a=i*.7,r=19,m=spot(PK[0]+Math.cos(a)*r,PK[1]+Math.sin(a)*r,0,{y:23});add(m,K.rock(1.9,.6),C(i%2?'#ff9fc0':'#86c65a'),0,rr(1,4),0)}}
+ K.pagoda(spot(530,-172,0,{r:6}),5,6.5);K.pagoda(spot(628,-206,0,{r:6}),4,6);
+ for(const[s,l,n]of[[724,-30,5],[772,-31,3],[838,-31,6],[884,-29,4]])K.pagoda(at(s,l,{r:6}),n,6.6);for(let s=690;s<920;s+=17){const g=at(s,-(wl(s)+5),{y:0});if(ground(g.position.x,g.position.z)==null)continue;K.column(g,rr(3,8),0,0,.7,{top:R()<.6,y:-1.5});if(R()<.5)K.column(g,rr(2,5),2.4,-3,.6,{top:0,y:-1.5})}
+ // --- windmill gates
+ for(const[s]of[[968],[1104]]){const g=at(s-1.6,0,{y:0}),t=new T.Group();K.millGate(t,wl(s)-1.2,14.4);t.rotation.y=Math.PI;g.add(t);for(const q of[-1,1])for(let i=0;i<3;i++)add(g,K.rock(3.4-i*.6,.9,0),C(['#dcc3b2','#b99bab','#92cf62'][i]),q*(wl(s)+1.4),-5-i*3.2+(i==2?1.8:0),-2.6)}
+ // --- garden: ponds, arched footbridge, lantern posts, pagodas, topiary
+ for(const[s,l,r]of[[1160,-26,7],[1196,-27,6],[1262,28,7],[1300,-25,6],[1330,-27,6]]){const g=at(s,l,{r:r+1,sink:-.35});add(g,cyl(r,r+.4,.9,12),C(PAL.stone2),0,-.4,0);add(g,cyl(r-.7,r-.7,.08,12),C('#4cc4e0',{roughness:.1,emissive:'#1888a8',emissiveIntensity:.35}),0,.1,0);for(let i=0;i<6;i++){add(g,cyl(.7,.7,.08,6),C('#5fae52'),Math.cos(i)*r*.55,.18,Math.sin(i*1.3)*r*.55);if(i%2)add(g,ico(.32,0),C('#ff9fc0'),Math.cos(i)*r*.55,.4,Math.sin(i*1.3)*r*.55)}for(let i=0;i<5;i++)add(g,box(1.4,.25,2.4),C(PAL.coral),(i-2)*1.4,.9+Math.cos((i-2)*.6)*.9,0,0,0,-(i-2)*.28)}
+ K.pagoda(at(1178,-29,{r:6}),5,6.6);K.pagoda(at(1236,29,{r:6}),3,6);K.temple(at(1210,34,{r:9,yaw:-L90}),{w:12,d:8,h:5,tiers:2});K.pagoda(at(1316,28,{r:6}),4,6);
+ posts(1125,1340,11,g=>{add(g,box(.9,1.3,.9),C(PAL.stone2),0,.5,0);K.lantern(g,0,1.7,0,1.2,'#ffd890');add(g,K.roofGeo(1.5,1.5,.6),C(PAL.roof),0,2.2,0)},[-1,1],2);
+ // --- colonnade: broken double row with leftover beams
+ for(const q of[-1,1])for(let s=1450,i=0;s<1680;s+=8.4,i++){if(tr.open(s,q,5)||tr.dropAt(s,q)||tr.dropAt(s+3,q)||tr.dropAt(s-3,q)||HAZARDS.some(h=>h.look=='pillar'&&Math.sign(h.lat)==q&&Math.abs(h.s-s)<4))continue;const br=noise(i*1.7+q*5,3),h=br>.56?rr(2.5,5.5):9,g=at(s,q*(wl(s)+2.4),{y:0});K.column(g,h,0,0,.8,{top:h>8,y:-.6});if(h>8&&i%2==0){add(g,box(1.7,1,8.6),C(PAL.stone2),0,9.4,-4);add(g,box(2,.3,8.8),C(PAL.roof),0,10,-4)}else if(h<8)for(let k=0;k<2;k++)add(g,cyl(.8,.8,1.7,8),C(PAL.stone),q*rr(1.5,2.5),.2,rr(-2,2),L90,0,rr(0,3))}
+ for(const s of[1376,1530,1618]){const X=wl(s),g=at(s,0,{y:0});for(const q of[-1,1])K.column(g,10.4,q*(X+2.4),1.6,1);add(g,box(2*X+9,1.7,2.4),C(PAL.stone),0,11.9,1.6);add(g,box(2*X+10,.4,2.8),C(PAL.roof),0,12.9,1.6);for(const x of[-6.5,0,6.5]){const m=add(g,K.bannerGeo(2,3.4),K.cloth(),x,11.1,3);m.castShadow=false}}
+ // --- bell shrine: gate over the bend carrying the great bell, pavilion in the middle, hanging bells
+ {const s=1776,X=wl(s),g=at(s,0,{y:0});K.gate(g,X+1.6,20.5,{beam:1.5});const pr=[[.1,7],[1.3,6.8],[2.3,5.8],[2.7,4],[3,2],[3.9,.4],[4,0],[3.5,.1]].map(p=>new T.Vector2(...p));add(g,new T.LatheGeometry(pr,14),C('#e0a23a',{metalness:.35,roughness:.4,side:T.DoubleSide}),1,9.8,0);for(const y of[10.6,14])add(g,new T.TorusGeometry(y<12?3.75:2.75,.22,5,16),C(PAL.coral),1,y,0,L90);add(g,box(1.4,2.2,1.4),C('#7a4a2e'),1,17.6,0);add(g,K.signGeo('bell',8,1.6),sign,1,19.1,.55);for(const x of[-9,10.4])K.lantern(g,x,16,0,2)}
+ K.pagoda(spot(122,262,0,{r:7}),4,7.5);K.temple(spot(56,234,L90,{r:9}),{w:12,d:8,h:5,tiers:1});for(let i=0;i<3;i++){const s=1762+i*20,g=at(s,wl(s)+7,{r:4,yaw:-L90});add(g,box(4,.7,3),C(PAL.stone2),0,.2,0);for(const x of[-1.6,1.6])add(g,box(.3,3.6,.3),C(PAL.coral),x,1.9,0);K.roof(g,5,3.6,1.4,3.6);add(g,cyl(.5,1,1.5,9),C('#e0a23a'),0,2.4,0)}crowdRow(1750,1826,1,3,4);
+ // --- wind tunnel: ribs, shoulder rails and giant fans on the outside of both bends
+ const fans=[];{const T0=1884,T1=2058;for(const q of[-1,1]){strip(tr,1860,2094,q,s=>{const x=wl(s);return[[x,-.05],[x+.1,1.5,'#2f8f9c'],[x-.1,1.5,PAL.gold],[x-.1,1.8,PAL.gold],[x+.9,1.8,'#fff4e4'],[x+.9,-.4,'#24707e']]},matte,{cast:true});strip(tr,T0,T1,q,s=>{const x=wl(s);return[[x+.3,8],[x+.2,8.7,'#fff4e4'],[x+.9,8.7,'#fff4e4']]},matte,{cast:true});strip(tr,T0,T1,q,[[4,12.7],[4.6,13,PAL.coral],[5.2,12.7,PAL.coral]],matte,{cast:true})}
+  for(let s=T0,i=0;s<=T1;s+=10.8,i++){const X=wl(s),g=at(s,0,{y:0}),c=i%2?PAL.roof:'#fff4e4';for(const q of[-1,1]){add(g,box(1,9,1),C(c),q*(X+.6),4.2,0);add(g,box(X-1.6,.9,.9),C(c),q*(X+5.6)/2,10.6,0,0,0,-q*.4);add(g,ico(.3,0),G('#ffd070',1.8),q*(X-.1),7.4,.2)}add(g,box(9.6,.9,.9),C(c),0,12.6,0);if(i&&i%2==0||i==1){const f=at(s-5.4,-(X+1.6),{y:0,yaw:L90});add(f,new T.TorusGeometry(4.4,.6,6,18),C(PAL.coral),0,5,0);add(f,new T.TorusGeometry(4.4,.2,5,18),C(PAL.gold),0,5,.5);add(f,box(.4,9,.4),C('#fff4e4'),0,5,-.9);add(f,box(9,.4,.4),C('#fff4e4'),0,5,-.9);add(f,cyl(.9,.9,2.4,8),C('#2f8f9c'),0,5,-1.2,L90);f.updateMatrixWorld(true);fans.push(f.matrixWorld.clone().multiply(new T.Matrix4().makeTranslation(0,5,0)).multiply(new T.Matrix4().makeScale(4.1,4.1,4.1)))}}}
+ K.pagoda(spot(42,372,0,{r:6}),4,6.5);K.pagoda(spot(42,424,0,{r:6}),6,7);K.temple(spot(42,350,.3,{r:8}),{w:10,d:7,h:4.6,tiers:2});
+
+ /* ================= the forks: small islands that fall, small islands that rise ================= */
+ const mvs=[],keep=g=>g.traverse(m=>{m.userData.keepLane=true}); // floors are cut already (roadkit), the general pass in lanes.js must not cut them again
+
+ // rock keel under a piece of road: deep in the middle, thin at the ends
+ const keel=(B,a,b,k,top)=>{for(const q of[-1,1])strip(B,a,b,q,(s,i)=>{const u=B.W(s)+.7,e=Math.sin(Math.PI*Math.min(1,Math.max(0,(s-a)/(b-a))))**.6,x=B.dropAt(s,q)?0:B.WL(s)-B.W(s)-.6,j=noise(s*.4,q*5+k);return[[u,-.02],[u+.3+x,-.06,top],[u+.6+x,-1.1-j,'#ead9c4'],[u*.95,-2-3*e,'#d3b9ad'],[u*.62,-3-7*e*(.7+.6*j),'#b99bab'],[u*.25,-3.4-11*e*(.7+.5*j),'#a088b4'],[0,-3.4-13*e,'#8a78b0']]},matte,{cast:true,step:4});for(const s of[a+.05,b-.05]){const g=at(s,0,{y:0,road:B});for(let x=-B.W(s);x<=B.W(s);x+=2.2)add(g,K.rock(rr(1.2,1.9),1,0),C(['#dcc3b2','#b99bab','#ead9c4'][R()*3|0]),x,-1.9,s<(a+b)/2?.7:-.7)}};
+ const parapet=(B,a,b,c1,c2)=>{for(const q of[-1,1])strip(B,a,b,q,(s,i)=>{if(B.dropAt(s,q)||!RK.free(B,s,q))return null;const x=B.WL(s),h=.7+.8*noise(s*.4,q*3)**2;return[[x-.1,-.05],[x,h,c1],[x+.9,h+.1,c2],[x+1,-1.2,c1]]},matte,{cast:true,step:2})};
+ const edgesOf=(B,a,b)=>{for(const e of B.edges)for(const s of[e.from,e.to])if(s>=a&&s<b){const g=at(s,e.side*(B.W(s)+1.5),{y:0,road:B});add(g,cyl(.4,.55,2.6,6),C(PAL.stone),0,1,0);add(g,cyl(.52,.52,.4,6),C('#ff3b2e'),0,1.4,0);add(g,ico(.4,0),C(PAL.gold),0,2.5,0)}};
+ const pieces=(B,raw,mat,cols,top,wallc,dress)=>{const SL=B.len/Math.round(B.len/3),sn=x=>Math.round(x/SL)*SL,list=raw.map(([a,b])=>[sn(a),sn(b)]),O={mat,cols,vs:7,line:'#fff6ea',lipA:'#ffe04a',lipB:'#ff3b2e'},ends=[[0,list[0][0]],[list.at(-1)[1],B.len]];
+  for(const[a,b]of ends){RK.floor(B,{...O,skip:s=>s<a-.01||s>b+.01});parapet(B,a,b,...wallc);edgesOf(B,a,b)}
+  return list.map(([a,b],k)=>{const g=new T.Group();into=g;RK.floor(B,{...O,skip:s=>s<a-.01||s>b+.01});keel(B,a+.2,b-.2,k,top);parapet(B,a+.2,b-.2,...wallc);edgesOf(B,a,b);dress(a,b,k);strip(B,b-.28,b,0,()=>[[-B.W(b)-.6,.03],[B.W(b)+.6,.03,'#6a5a6a']],edgeM,{step:1});into=null;const c=B.at((a+b)/2).p,inner=bake(g);keep(inner);inner.position.copy(c).negate();const o=new T.Group();o.add(inner);o.position.copy(c);scene.add(o);const m={o,c,a,b,k,B};mvs.push(m);return m})};
+ const verge=(B,s,q,o=2)=>B.at(s,q*(B.WL(s)+o));
+ const oldP=pieces(OP,FALLS,slab,(s,e,i)=>e?'#b8c48a':i%7==0?'#8f8878':'#aaa290','#9cbf6a',['#b8ab9a','#d8ccb8'],(a,b,k)=>{for(let i=0;i<3;i++){const s=rr(a+3,b-3),q=i%2?1:-1,d=OP.dropAt(s,q),g=at(s,q*(OP.W(s)+(d?1.2:3)),{y:-.3,road:OP});if(d)add(g,K.rock(rr(.5,.8),.6,0),C('#9cbf6a'),0,0,0);else{K.column(g,rr(1.4,5),0,0,.55,{top:R()<.3});add(g,cyl(.55,.55,1.5,7),C(PAL.stone),q*1.2,.4,1.6,L90,0,.4)}}});
+ const riseP=pieces(RI,RISES,glass,(s,e,i)=>e?'#d6f4f6':'#ffffff','#f4fbff',['#a9ecf2','#ffc23c'],(a,b,k)=>{for(const q of[-1,1])for(let s=a+7;s<b-4;s+=14){const d=RI.dropAt(s,q),g=at(s,q*(d?RI.W(s)+1.1:RI.WL(s)+.6),{y:0,road:RI});if(!d){add(g,box(.5,2.3,.5),C('#fffaf0'),0,1,0);K.lantern(g,0,2.75,0,1.1,'#5ff0f0')}add(g,new T.OctahedronGeometry(.9),C('#8fe6ee',{emissive:'#2fa8c8',emissiveIntensity:.5}),-q*3,-5-k%3,0,0,0,0,1,2.8,1)}});
+ for(const h of RI.holes){leap(RI,h)}
+ // gate posts across both mouths; signs and painted arrows
+ const mkGate=(B,c1,c2)=>{const g=bake(RK.gate(B,g=>{add(g,box(.55,3,.55),C(PAL.stone),0,1.2,0);add(g,ico(.4,0),C(PAL.gold),0,3,0);for(const y of[.8,1.6])add(g,box(.24,.4,1.75),C(y>1?c1:c2),0,y,-.85)}));scene.add(g);return g},gateO=mkGate(OP,'#f0503f','#fff4e4'),gateR=mkGate(RI,'#1fb5b0','#fff4e4');
+ const world=(q,g=new T.Group())=>{g.position.copy(q.p);g.rotation.y=q.yaw;home(q.s).add(g);return g},SG={post:C(PAL.coral),tip:C(PAL.gold),font:'900 70px "DejaVu Sans",sans-serif'};
+ RK.sign(world(RK.nose(OP)),[{text:'COLONNADE',side:-1,bg:'#0f6f78',fg:'#fff4e4'},{text:'OLD PATH',side:1,bg:'#a83428',fg:'#fff4e4'}],SG);
+ const arrow=(B,l,c)=>{const g=new T.Group(),a=tr.gaps.find(g=>g.branch==B).from,m=new T.MeshBasicMaterial({color:c});for(const d of[14,30]){const o=new T.Group();tr.put(o,a-d,l,.035,l<0?.25:-.25,true);RK.arrow(o,m);g.add(o)}const b=bake(g);scene.add(b);return b},arO=arrow(OP,6.4,'#ff6a4a'),arR=arrow(RI,-6.4,'#18d8d8');
+ const riseSign=new T.Group();into=riseSign;RK.sign(world(RK.nose(RI)),[{text:'RISEN ISLES',side:-1,bg:'#0f8f98',fg:'#ffffff'},{text:'COLONNADE',side:1,bg:'#5a4a80',fg:'#fff4e4'}],SG);into=null;const riseS=bake(riseSign);scene.add(riseS);
+
+ /* ================= hidden route 1: waterfall grotto ================= */
+ {const gf=[],b=B1,NL=b.len,mainD=s=>{const p=b.at(s).p,m=tr.nearMain(p.x,p.z);return m.d-wl(m.s)};let c0=0,c1=NL;while(mainD(c0)<-2.4)c0+=.5;while(mainD(c1)<-2.4)c1-=.5;let t0=c0,t1=c1;while(mainD(t0)<7.9)t0+=.5;while(mainD(t1)<7.9)t1-=.5;
+  strip(b,c0,c1,0,[[-5.8,-.03,'#8f8ab0'],[-4.2,-.03,'#8f8ab0'],[4.2,-.03,'#a79cc0'],[5.8,-.03,'#8f8ab0']],std('#fff',{...vc,map:tex(32,32,speck('#eee',['#fff','#ddd','#d0d0d8'],300))}),{vs:4,out:gf});tidyLanes({updateMatrixWorld(){},traverse:c=>gf.forEach(c)},tr,{edge:W+.8,force:true,press:false});
+  const ok=(s,q)=>{const p=b.at(s,q*5.8).p,m=tr.nearMain(p.x,p.z);return m.d>wl(m.s)+.3};for(const q of[-1,1])strip(b,c0,c1,q,[[5.5,-.1],[5.6,1.4,'#dcc3b2'],[6.6,1.8,'#92cf62'],[7,-1.6,'#c9aab0']],matte,{cast:true,step:2,skip:s=>!ok(s,q)||s>t0+1&&s<t1-1});
+  // rock shell: inner arch and outer hill, kept clear of the main road's wall
+  const n=Math.round((t1-t0)/3),m=10,I=[],O=[];for(let i=0;i<=n;i++){const s=t0+(t1-t0)*i/n,o=b.at(s),av=mainD(s)-1.2,A=[],B=[];for(let k=0;k<=m;k++){const a=Math.PI*k/m,c=-Math.cos(a),y=Math.sin(a),j=noise(k*.8,i*.7),ri=6.1+j*.9,ro=Math.max(ri+.3,Math.min(av,9.4+noise(k*.6,i*.5+9)*3)),P=(r,h)=>{const q=o.p.clone().addScaledVector(o.r,Math.sign(c)*Math.pow(Math.abs(c),.7)*r);q.y+=k%m?Math.pow(y,.7)*h:-1.5;return q};A.push(P(ri,6.2+j*1.2));B.push(P(ro,9+noise(k*.7+4,i*.6)*3))}I.push(A);O.push(B)}
+  const mesh=(Q,cf)=>{const P=[],D=[];for(const[a,b,c,d]of Q)for(const t of[[a,b,c],[b,d,c]]){const k=new T.Color(cf(t)).multiplyScalar(rr(.9,1.08));for(const v of t){P.push(v.x,v.y,v.z);D.push(k.r,k.g,k.b)}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(D,3));g.computeVertexNormals();const x=new T.Mesh(g,C('#fff',{vertexColors:true,side:T.DoubleSide}));x.castShadow=x.receiveShadow=true;home(tr.mainS(B1,B1.len/2)).add(x)};
+  const qi=[],qo=[];for(let i=0;i<n;i++)for(let k=0;k<m;k++){qi.push([I[i][k+1],I[i][k],I[i+1][k+1],I[i+1][k]]);qo.push([O[i][k],O[i][k+1],O[i+1][k],O[i+1][k+1]])}for(let k=0;k<m;k++){qo.push([I[0][k],I[0][k+1],O[0][k],O[0][k+1]]);qo.push([I[n][k+1],I[n][k],O[n][k+1],O[n][k]])}
+  mesh(qi,t=>['#5a4a9a','#6a58ac','#4a4490','#7a62b0'][Math.floor(t[0].y*.7+t[0].x*.3+90)%4]);mesh(qo,t=>{const e=t[1].clone().sub(t[0]).cross(t[2].clone().sub(t[0])).normalize();return Math.abs(e.y)>.6?'#8ecf60':['#ead9c4','#dcc3b2','#c9aab0'][Math.floor(t[0].y+40)%3]});
+  const gc=['#3ff0e8','#ff7ac8','#8a8cff'];for(let s=t0+3;s<t1-2;s+=3.4)for(const q of[-1,1]){const g=new T.Group(),a=b.at(s,q*5.7);g.position.copy(a.p);home(tr.mainS(B1,B1.len/2)).add(g);for(let k=0;k<4;k++){const h=rr(.8,2.4);add(g,new T.ConeGeometry(.26,h,5),G(gc[(s+q)|0%3?((s|0)+k)%3:0],1.7),rr(-.5,.5),h*.4,rr(-.6,.6),rr(-.4,.4),0,q*rr(.1,.5))}}
+  const lp=new T.PointLight('#5ff0f0',46,34,1.4);lp.position.copy(b.at((t0+t1)/2,0,5.4).p);scene.add(lp);
+  // curtains: water at the way in, a thin one at the way out
+  for(const[s,h]of[[t0-.5,10],[t1+.4,9]]){const a=b.at(s,0,h);falls.push(K.fallGeo([a.p,a.p.clone().add(V(0,-h/2,0)),a.p.clone().add(V(0,-h,0))],a.r,16));for(let l=-8;l<=8;l+=2.3){const g=new T.Group();g.position.copy(b.at(s,l,h-.2+rr(-.3,.3)).p);home(tr.mainS(B1,B1.len/2)).add(g);add(g,K.rock(1.7,.7,0),C(['#ead9c4','#92cf62','#dcc3b2'][((l+8)/2.3|0)%3]),0,.3,.2)}}
+  for(let i=0;i<9;i++){const q=i%2?1:-1,s=t0-1-i*.7,p=b.at(s,q*rr(7,9.5)).p;if(tr.nearMain(p.x,p.z).d<WALL+3)continue;const g=spot(p.x,p.z,rr(0,6),{y:p.y});add(g,K.rock(rr(1.6,2.8),1.2),C(['#ead9c4','#dcc3b2','#c9aab0'][i%3]),0,.8,0);if(i%2)add(g,K.rock(1.7,.7,0),C('#ff9fc0'),0,3,0)}
+  // hint: a small lamp and rocks on the nose between the two roads
+  for(const s of[t0-3,t1+3]){const p=b.at(s,-6.8).p;if(tr.nearMain(p.x,p.z).d>WALL+1){const g=spot(p.x,p.z,0,{y:p.y});add(g,K.rock(1.3,.9),C('#dcc3b2'),0,.5,0);K.lantern(g,0,2.2,0,1,'#5ff0f0')}}
+  for(let s=t0+4;s<t1-4;s+=7)for(const q of[-1,1]){const p=b.at(s,q*9.5,7.5).p;if(tr.nearMain(p.x,p.z).d>WALL+3){const g=new T.Group();g.position.copy(p);home(tr.mainS(B1,B1.len/2)).add(g);add(g,K.rock(2,.7,0),C(['#7cc45e','#ff9fc0'][(s|0)%2]),0,1,0)}}}
+
+ /* ================= hidden route 2: cloud path, solid from half time ================= */
+ const cloudG=new T.Group(),gateG=new T.Group(),pufG=K.puffGeo(),pufM=K.puffMat(),wisps=[];{const b=B2;let c0=0,c1=b.len;const D=s=>{const p=b.at(s).p,m=tr.nearMain(p.x,p.z);return m.d-w(m.s)};while(D(c0)<.8)c0+=.5;while(D(c1)<.8)c1-=.5;
+  into=cloudG;const made=[];strip(b,c0,c1,0,[[-6.4,-.03],[-4.4,-.03,'#fff'],[4.4,-.03,'#fff'],[6.4,-.03,'#ffe6ee']],std('#fff',{...vc,map:K.cloudTex(),emissive:'#ffb0c0',emissiveIntensity:.16}),{vs:6,out:made});into=null;tidyLanes({updateMatrixWorld(){},traverse:c=>made.forEach(c)},tr,{edge:WALL+.1,force:true,press:false});
+  const far=(s,l)=>{const p=b.at(s,l).p,m=tr.nearMain(p.x,p.z);return m.d-wl(m.s)},M=[];for(let s=c0;s<c1;s+=5)for(const q of[-1,1]){const a=b.at(s,q*8.9),n=far(s,q*8.9);if(n>3.4)M.push(mat4(a.p.add(V(0,.1,0)),rr(0,6),rr(2.2,2.7),rr(1.5,2)));if(q>0&&n>9&&s%2<1)M.push(mat4(b.at(s,0,-6.4).p,rr(0,6),rr(4,5.5),2.6))}inst(cloudG,pufG,pufM,M,['#ffe2ec','#ffffff','#fff0d8']).castShadow=false;
+  for(let s=12;s<b.len-10;s+=9)wisps.push(mat4(b.at(s,rr(-3,3),-rr(2.5,5)).p,rr(0,6),rr(1.5,2.6),rr(1,1.5)));
+  for(let s=c0+4;s<c1;s+=8)for(const q of[-1,1]){if(far(s,q*5.5)<0)continue;const a=b.at(s,q*5.5,.5);const m=add(cloudG,new T.OctahedronGeometry(.32),G('#ffd86a',2),a.p.x,a.p.y,a.p.z);m.castShadow=false}
+  into=gateG;for(const g of tr.gaps)if(g.branch===B2)strip(tr,g.from-2,g.to+2,g.side,low('#ece6e6','#28a8b0',.9),matte,{cast:true,step:2});into=null}
+
+ /* ================= vegetation, crowd, sky life ================= */
+ const pinks=[...Array(NC)].map(()=>[]),greens=[...Array(NC)].map(()=>[]),detail=[];const tree=(x,z,s)=>{const h=ground(x,z),n=tr.nearMain(x,z);(R()<.68?pinks:greens)[ci(n.s)].push(mat4(V(x,h-.4,z),rr(0,6),s))};
+ for(const[I,n]of[[plaza,14],[north,16],[peak,46],[garden,60],[colA,14],[colB,14],[bell,16],[tun,22]])for(let k=0,t=0;k<n&&t<n*9;t++){const a=rr(0,6.28),f=Math.sqrt(R())*.92,p=I.rim(a),x=I.x+(p.x-I.x)*f,z=I.z+(p.z-I.z)*f,d=roadD(x,z);if(I===peak&&Math.hypot(x-PK[0],z-PK[1])<24||d<WALL+4.6||tr.onBranch(x,z,3.5)||!free(x,z,2.6)||ground(x,z)==null)continue;occ.push([x,z,2]);tree(x,z,rr(.95,1.5));k++}
+ const tg=[K.treeGeo(0),K.treeGeo(1)],tm=K.treeMat();pinks.forEach(m=>m.length&&detail.push([inst(scene,tg[0],tm,m),170,1]));greens.forEach(m=>m.length&&detail.push([inst(scene,tg[1],tm,m),170,1]));
+ const pg=MB.as('sky',K.personGeo(),1,1.15),SH=['#f0503f','#ffc23c','#1fb5b0','#fff4e4','#ff8fb8','#8a5ad0','#6fbf5a'];people.forEach(m=>{if(m.length){const q=inst(scene,pg,K.crowdMat(),m,SH);q.castShadow=false;detail.push([q,110])}});
+ for(const I of[plaza,north,peak,garden,colA,colB,bell,tun])for(let i=0;i<4;i++){const a=i*1.57+rr(0,1),p=I.rim(a);if(roadD(p.x,p.z)<WALL+4||tr.onBranch(p.x,p.z,4))continue;p.y=I.H(I.x+(p.x-I.x)*.96,I.z+(p.z-I.z)*.96)+.3;fall(p,V(p.x-I.x,0,p.z-I.z),rr(4,7),p.y-SEA+5,2)}
+ {const by=new Map();falls.forEach(f=>{f.computeBoundingSphere();const c=f.boundingSphere.center,k=Math.floor(c.x/150)+','+Math.floor(c.z/150);if(!by.has(k))by.set(k,new T.Group());by.get(k).add(new T.Mesh(f,K.waterMat()))});for(const g of by.values()){const b=bake(g);b.children.forEach(m=>{m.castShadow=m.receiveShadow=false});scene.add(b)}}
+ const MX=290,MZ=70;{const M=[...wisps,...M0];for(let i=0;i<46;i++){const a=rr(0,6.28),x=MX+Math.cos(a)*rr(40,380),z=MZ+Math.sin(a)*rr(40,360),d=tr.near(x,z);if(d.d<42)continue;M.push(mat4(V(x,rr(-9,d.d>80?30:2),z),rr(0,6),rr(7,17),rr(4,9)))}for(let i=0;i<20;i++){const a=i/20*6.283+rr(-.15,.15),r=rr(500,640),s=rr(40,72);if(tr.nearMain(MX+Math.cos(a)*r,MZ+Math.sin(a)*r).d<s*2.4)continue;M.push(mat4(V(MX+Math.cos(a)*r,rr(-2,12),MZ+Math.sin(a)*r),rr(0,6),s,s*rr(.7,1.15)))}const by=new Map();for(const a of M){const k=Math.floor(a.elements[12]/260)+','+Math.floor(a.elements[14]/260);by.has(k)?by.get(k).push(a):by.set(k,[a])}for(const l of by.values()){const m=inst(scene,pufG,pufM,l);m.castShadow=false;m.computeBoundingSphere()}}
+ {const g=new T.Group();for(const[x,y,z,r]of[[120,6,-60,14],[250,4,-40,17],[400,2,-60,16],[330,-2,60,20],[430,4,40,14],[180,0,60,18],[70,8,60,12],[700,24,-150,20],[690,18,60,18],[-72,24,-60,18],[-76,20,120,16],[150,14,330,18],[300,8,350,22],[450,14,300,18],[130,34,-280,20],[340,34,-290,22],[-70,18,330,17]]){if(tr.near(x,z).d<WALL+r+4)continue;const o=new T.Group();o.position.set(x,y,z);K.islet(o,r,{temple:2,trees:5});g.add(o)}
+  for(let i=0;i<14;i++){const a=i/14*6.283+rr(-.12,.12),r=rr(430,560),o=new T.Group();o.position.set(MX+Math.cos(a)*r,rr(4,58),MZ+Math.sin(a)*r);K.islet(o,rr(18,38),{temple:i%4?2:1,trees:3});g.add(o)}const b=bake(g);b.children.forEach(m=>m.castShadow=false);scene.add(b)}
+ for(let k=0;k<3;k++){const M=[];for(let i=0;i<8;i++){const s=rr(-95,150),p=tr.at(s,(R()<.5?-1:1)*rr(16,48),rr(15,34)).p;M.push(mat4(p,rr(-.6,.6),rr(1.2,2.1),undefined,.25))}for(let i=0;i<9;i++)M.push(mat4(tr.at(rr(500,2100),(R()<.5?-1:1)*rr(24,50),rr(14,30)).p,rr(0,6),1.8,1.8,.25));const m=inst(scene,K.kiteGeo(k),K.kiteMat(),M);m.castShadow=false;m.frustumCulled=false}
+ {const m=inst(scene,K.fanGeo(),K.spinMat(),fans);m.castShadow=false}
+ // wind streaks over the leaps, blowing the way you fly. uK = how strong (grows with the storm)
+ const wind=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{uT:K.uWind,uK:{value:.5}},vertexShader:'attribute float ph;varying vec2 v;varying float q;void main(){v=uv;q=ph;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform float uT,uK;varying vec2 v;varying float q;void main(){float h=fract(uT*(.42+q*.3)+q*7.),d=v.x-h*1.6+.3,a=smoothstep(-.42,0.,d)*step(d,0.)*(1.-abs(v.y-.5)*2.);if(q>uK)discard;gl_FragColor=vec4(vec3(1.2),a*.75);}'});
+ const P0=[],U0=[],Q0=[],wq0=(P,s,l,y,len)=>{const n=4,q=R();for(let i=0;i<n;i++){const a=P.at(s+len*i/n,l,y+Math.sin(i/n*3+l)*.6).p,b=P.at(s+len*(i+1)/n,l,y+Math.sin((i+1)/n*3+l)*.6).p,h=.09+q*.1;for(const[p,x,d]of[[a,i/n,-h],[b,(i+1)/n,-h],[a,i/n,h],[b,(i+1)/n,-h],[b,(i+1)/n,h],[a,i/n,h]]){P0.push(p.x,p.y+d,p.z);U0.push(x,d>0?1:0);Q0.push(q)}}};
+ for(const[P,a,b,X]of streak)for(let i=0;i<46;i++)wq0(P,rr(a,b-14),rr(-X-7,X+7),rr(1.2,10),rr(12,22));for(const e of EDGES)for(let i=0;i<10;i++)wq0(tr,rr(e.from,e.to-14),e.side*rr(w(e.from)+3,w(e.from)+16),rr(.5,7),rr(12,20));
+ {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P0,3));g.setAttribute('uv',new T.Float32BufferAttribute(U0,2));g.setAttribute('ph',new T.Float32BufferAttribute(Q0,1));const m=new T.Mesh(g,wind);m.renderOrder=3;scene.add(m)}
+ const sea=K.cloudSea(sky,SEA);scene.add(sea);const pet=K.petals();scene.add(pet);
+ const bg=K.beastGeo(),beasts=[[2.4,300,265,56,1,0],[.82,292,258,62,1,.12],[.6,270,240,50,1,-.1]].map(a=>{const m=new T.Mesh(bg,K.beastMat());m.scale.setScalar(a[0]*.8);m.userData.a=a;scene.add(m);return m});
+ // far lightning for the last lap
+ const bolts=[...Array(3)].map((_,k)=>{const g=new T.Group();let x=0,z=0;for(let i=0;i<9;i++){const nx=x+rr(-14,14),nz=z+rr(-6,6),a=V(x,150-i*19,z),b=V(nx,131-i*19,nz),m=add(g,box(2,a.distanceTo(b)+1,2),G('#d4e6ff',4),...a.clone().add(b).multiplyScalar(.5));m.quaternion.setFromUnitVectors(V(0,1,0),b.clone().sub(a).normalize());x=nx;z=nz}const b=bake(g),t=k*2.1+.6;b.position.set(MX+Math.cos(t)*540,0,MZ+Math.sin(t)*510);b.visible=false;scene.add(b);return b});
+ // puffs of dust and cloud where an island breaks loose or comes up
+ const dustM=new T.InstancedMesh(pufG,pufM,40);dustM.castShadow=false;dustM.frustumCulled=false;scene.add(dustM);const dm=new T.Matrix4();
+ chunk.forEach(g=>{const b=bake(g);keep(b);scene.add(b);b.children.forEach(m=>{m.geometry.computeBoundingSphere();m.boundingSphere=m.geometry.boundingSphere;detail.push([m,m.material===sign||m.material.isMeshBasicMaterial||m.material.side==T.DoubleSide&&!m.material.map&&!m.castShadow?125:215])})});const[gateW,cloud]=[gateG,cloudG].map(g=>{const b=bake(g);scene.add(b);return b});
+
+ /* ================= lap changes: sunny -> storm front, islands fall and rise -> the great storm wind ================= */
+ const hemi=scene.children.find(o=>o.isHemisphereLight),sun=scene.children.find(o=>o.isDirectionalLight),col3=a=>a.map(c=>new T.Color(c));
+ const MOOD={top:col3(['#1a63d6','#3a5fa8','#161a38']),mid:col3(['#62b8f4','#8fa8d0','#38406a']),hor:col3(['#a9d8f6','#e6d4d6','#8a7690']),cloudC:col3(['#ffffff','#d8d4e4','#6a6a90']),cloudS:col3(['#a8c4ee','#7680a8','#20243f']),fog:col3(['#b9dcf6','#c4c2d6','#6a6484']),sun:col3(['#fff0d0','#ffe0c0','#c4ccff']),hs:col3(['#cfe4ff','#b8c4e8','#8a90d0']),hg:col3(['#e8c8b8','#b8a4b4','#6a5a80'])},NUM={sun:[3.3,2.5,1.9],hemi:[1.25,1.3,1.9],wind:[1,1.9,3.2],cloud:[.75,1,1],storm:[0,.4,1]};
+ const sunC0=sky.sunC.value.clone(),mix=(o,A,m)=>{const i=Math.min(1,Math.floor(m));o.copy(A[i]).lerp(A[i+1],m-i)},num=(A,m)=>{const i=Math.min(1,Math.floor(m));return A[i]+(A[i+1]-A[i])*(m-i)};
+ let mood=0,lap=1,kC=0,kG=0,flash=0,next=3,last=-1,cheer=.3;
+ const paint=()=>{if(mood===last)return;last=mood;for(const k of['top','mid','hor','cloudC','cloudS'])mix(sky[k].value,MOOD[k],mood);mix(scene.fog.color,MOOD.fog,mood);scene.fog.density=.0017+.0011*mood;mix(sun.color,MOOD.sun,mood);sun.intensity=num(NUM.sun,mood);mix(hemi.color,MOOD.hs,mood);mix(hemi.groundColor,MOOD.hg,mood);sky.cloud.value=num(NUM.cloud,mood);K.uStorm.value=num(NUM.storm,mood);sky.sunC.value.copy(sunC0).multiplyScalar(1-.42*mood)};
+ const hash=(k,n)=>Math.sin(k*12.9+n*78.2)*.5;
+ const move=(T0,n)=>{let j=0;const puff=(m,k,y)=>{for(let i=0;i<4&&j<40;i++){const p=m.B.at(m.a+(m.b-m.a)*(i+.5)/4,(i%2?1:-1)*6).p;dm.makeScale(k*4,k*2.6,k*4);dm.setPosition(p.x,p.y+y,p.z);dustM.setMatrixAt(j++,dm)}};
+  // the old path: an island shakes for 1.6 s and then drops, one after another, just behind the last racer
+  for(const m of oldP){const t0=n<2?1e9:n>2?-99:9.2+m.k*1.7,u=T0-t0;m.o.visible=u<2.6;if(!m.o.visible)continue;const q=Math.max(0,u),sh=u>-1.6&&u<=0?.16*Math.sin(T0*46+m.k):0;m.o.position.set(m.c.x+sh,m.c.y-9*q*q+Math.abs(sh)*.5,m.c.z);m.o.rotation.set(hash(m.k,1)*q*.5,0,sh*.05+hash(m.k,2)*q*.55);if(u>-1.6&&u<1.2)puff(m,.5+.5*ss(-1.6,.4,u)-.8*ss(.4,1.2,u),-2.4-Math.min(4,q*4))}
+  // the risen isles: up out of the clouds with a little bounce
+  for(const m of riseP){const u=n<2?0:Math.min(1,Math.max(0,(T0-.3-m.k*.2)/1.7)),e=1-(1-u)**3;m.o.visible=u>0;m.o.position.set(m.c.x,m.c.y-34*(1-e)+Math.sin(u*Math.PI)*1.2,m.c.z);m.o.rotation.set(0,0,hash(m.k,3)*(1-e)*.6);if(u>0&&u<1)puff(m,1-u,-3)}
+  dustM.count=j;dustM.visible=j>0;dustM.instanceMatrix.needsUpdate=true};
+ const pose=()=>{cloud.visible=kC>0;cloud.position.y=-16*(1-kC)**2;gateW.visible=kG<1;gateW.position.y=-40*kG*kG};let clk=0;
+ const stage=n=>{lap=n;clk=0;arO.visible=n<2;arR.visible=riseS.visible=n>1;if(n==1){mood=kC=kG=flash=0;next=3;last=-1;bolts.forEach(b=>b.visible=false);K.uFlash.value=0;paint();pose()}else flash=.8;move(0,n)};stage(1);
+ return{hazard:makeHazards({tr}),stage,stageText:{2:'NEW ISLANDS ARE RISING!',3:'RIDE THE STORM WIND!'},
+  // fallers vanish into the clouds just below the islands
+  deep(x,z){return{y:tr.near(x,z).y-9,color:lap>2?'#c4c8e4':'#ffffff',glow:0}},
+  update(dt,t,p,race){K.uT.value=t;K.uWind.value+=dt*num(NUM.wind,mood);wind.uniforms.uK.value=.4+.3*mood;const a=lap-1;if(mood!=a)mood=mood<a?Math.min(a,mood+dt*.45):a;paint();clk+=dt;
+   const live=race?.openAt&&race.track==tr,T0=live?race.time-race.stageAt:clk;move(T0,lap);const go=live?gateUp(OP,race):lap>1?1:0,gr=live?gateUp(RI,race):lap>1?0:1;gateO.visible=go>.01;gateO.position.y=-4*(1-go);gateR.visible=gr>.01;gateR.position.y=-4*(1-gr);
+   if(lap>1&&(kC<1||kG<1)){kC=Math.min(1,kC+dt*.8);kG=Math.min(1,kG+dt*.7);pose()}
+   if(lap==3){next-=dt;if(next<0){next=rr(2.5,6);flash=1;const k=R()*3|0;bolts.forEach((b,i)=>b.visible=i==k)}if(flash<.55)bolts.forEach(b=>b.visible=false)}
+   flash=Math.max(0,flash-dt*2.2);K.uFlash.value=Math.max(flash*.8,K.uFlash.value-dt*3);if(lap>1)hemi.intensity=num(NUM.hemi,mood)+K.uFlash.value*1.3;else hemi.intensity=NUM.hemi[0];
+   cheer+=(.3-cheer)*dt;K.uCheer.value=cheer;if(p){K.uP.value.copy(p);for(const[m,d,tr]of detail){const b=m.boundingSphere,e=b.center.distanceTo(p)-b.radius*.6;m.visible=e<d;if(tr)m.castShadow=e<62}const fk=(p.x-280)**2+(p.z-200)**2<270**2;if(!fk)for(const m of mvs)m.o.visible=false;sea.position.x=Math.round(p.x/23.6)*23.6;sea.position.z=Math.round(p.z/23.6)*23.6}
+   for(const m of beasts){const[,rx,rz,y,,o]=m.userData.a,q=t*.04+o+4.1;m.position.set(MX+Math.cos(q)*rx,y+Math.sin(t*.3+o*9)*3,MZ+Math.sin(q)*rz);m.rotation.set(0,Math.atan2(Math.sin(q)*rx,-Math.cos(q)*rz),-.12)}},
+  event(n){if(n=='finish'||n=='lap')cheer=.8}}}
+
+const def={id:'sky',rev:2,name:'Cloudbreak Temple',blurb:'Leap from island to island. Some of them will not wait.',difficulty:3,color:'#1fb5b0',accent:'#ffc23c',seed:41,laps:3,points:POINTS,width:W,wall:WALL,widths:WIDTHS,edges:EDGES,holes:HOLES,offroad:'grass',branches:BRANCHES,
+ hazards:HAZARDS,ramps:[{s:544,power:7.5,glide:true},{s:1832,power:7,glide:true},{s:2094,power:7.5,glide:true},{road:RISE,s:256,power:7,glide:true}],
+ pads:[{s:110,lat:3},{s:372,lat:-4},{s:500,lat:0},{s:738,lat:4},{s:940,lat:-4},{s:1140,lat:4},{s:1500,lat:-3},{s:1880,lat:0},{s:2046,lat:0},{s:2240,lat:4},{road:OLD,s:72,lat:0},{road:OLD,s:156,lat:0},{road:OLD,s:246,lat:0},{road:RISE,s:66,lat:0},{road:RISE,s:150,lat:0},{road:RISE,s:238,lat:0},{road:RISE,s:374,lat:0},
+  {s:526,lat:0,from:3},{s:1000,lat:0,from:3},{s:1812,lat:0,from:3},{s:2076,lat:0,from:3},{road:RISE,s:108,lat:0,from:3},{road:RISE,s:194,lat:0,from:3}],
+ items:[{s:130},{s:312},{s:596},{s:716},{s:880},{s:1096},{s:1240},{s:1372},{s:1520},{s:168,road:OLD,n:3},{s:210,road:RISE,n:3},{s:1746},{s:1960},{s:2150}],
+ toast:[{s:84,lat:-5,n:7,gap:4},{s:180,lat:4.5,n:8,gap:4},{s:326,lat:4,n:10,gap:4},{s:430,lat:-4.5,n:7,gap:4},{s:580,lat:0,n:8,gap:4},{s:690,lat:-4.5,n:8,gap:4},{s:850,lat:4.5,n:8,gap:4},{s:1016,lat:0,n:12,gap:5},{s:1200,lat:-5,n:8,gap:4},{s:1300,lat:5,n:7,gap:4},{s:1546,lat:-5,n:10,gap:4},{s:1650,lat:4,n:6,gap:4},{s:1900,lat:5,n:8,gap:4},{s:2134,lat:0,n:10,gap:5},{s:86,lat:0,n:12,gap:5,road:OLD},{s:182,lat:0,n:8,gap:5,road:OLD},{s:84,lat:3,n:9,gap:5,road:RISE},{s:306,lat:0,n:11,gap:5,road:RISE},{s:36,lat:0,n:14,gap:19,road:3},{s:24,lat:0,n:12,gap:15,road:4}],
+ sky:{top:'#1a63d6',mid:'#62b8f4',hor:'#a9d8f6',sun:'#ffe6b0',sunI:1.6,dir:[.55,.62,-.6],sunR:.9985,cloud:.75,cloudC:'#ffffff',cloudS:'#a8c4ee'},fog:{color:'#b9dcf6',density:.0017},hemi:{sky:'#cfe4ff',ground:'#e8c8b8',intensity:1.25},sun:{dir:[.55,.62,-.6],color:'#fff0d0',intensity:3.3},post:{bloom:[.22,.4,1.5],shaft:.3,exp:.8,env:.45,grade:[1.02,1,1]},build};
+export default grand(def,HUGE);

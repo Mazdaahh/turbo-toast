@@ -1,0 +1,61 @@
+// Screen transitions. slide: menus push each other sideways. cover: a themed panel sweeps over while the 3D scene behind is swapped.
+// veil: fade to black. tunnel: rings rush past and a round opening grows until the race is in view.
+import { mk, dtext, INK } from '../font.js';
+import { C, clamp, ease, poly, disc, toast } from './gfx.js';
+const DEPTH = { title: 0, mode: 1, online: 2, lobby: 3, vote: 4, lobbyracer: 4, racer: 2, garage: 2, diner: 2, casino: 2, achievements: 2, settings: 2, items: 2, gear: 5, roulette: 3, blackjack: 3, derby: 3, cups: 6, track: 6, results: 7, cup: 8 };
+const SET = { title: 'menu', mode: 'menu', racer: 'stage', gear: 'stage', garage: 'stage', lobbyracer: 'stage', online: 'online', lobby: 'lobby', vote: 'lobby', diner: 'diner', casino: 'casino', roulette: 'casino', blackjack: 'gouda', derby: 'nibbles' };
+const THEME = { online: ['#43d9ff', '#3a2a9a', '#171046', ''], lobby: ['#ffd23f', '#1f6a8a', '#1a1250', 'THE LOBBY'], casino: ['#ffb52e', '#8a1030', '#4a0a20', 'CASINO'], gouda: ['#ffb52e', '#6a1a70', '#2f0c3a', 'BLACKJACK'], nibbles: ['#ffb52e', '#1f4a9a', '#10204a', 'CRUMB DERBY'], diner: ['#fff1d6', '#d8324a', '#6a1428', 'THE DINER'], stage: ['#43d9ff', '#e0267c', '#4a1a7a', ''], menu: ['#ffd23f', '#5a35b0', '#2b1a66', ''] };
+const NONE = ['race', 'arrive', 'pause', 'intro', 'loading', 'splash'];
+export function makeTrans(U, el) {
+  const old = mk(2, 2), now = mk(2, 2); let T = null, set = 'menu', veil = 0, veilTo = 0, veilRate = 1, tunnel = 0, tunnelCol = '#fff';
+  const grab = c => { if (c.width !== el.width || c.height !== el.height) { c.width = el.width; c.height = el.height } const q = c.getContext('2d'); q.clearRect(0, 0, c.width, c.height); q.drawImage(el, 0, 0) };
+  // The cover panel is made of plain page elements moved by the browser itself (transform animations), so it keeps gliding, and the toast
+  // keeps hopping, while the game is busy building the next scene underneath.
+  const S = 34, IN = 300, OUT = 380, now_ = () => performance.now(), px = (c, k) => { c.style.cssText += `;width:${c.width * k}px;height:${c.height * k}px;image-rendering:pixelated;position:absolute`; return c };
+  function build(th, dir) {
+    const { w, h, calm } = U, R = el.getBoundingClientRect(), k = R.width / w, [a, b, c, word] = th, K = h * .42, M = Math.ceil(K + S * 1.4), W = Math.ceil(w + M * 2), root = document.createElement('div'), flip = document.createElement('div'), sheet = document.createElement('div');
+    root.className = 'tt-cover'; root.style.cssText = `position:fixed;z-index:7;overflow:hidden;pointer-events:none;contain:strict;left:${R.left}px;top:${R.top}px;width:${R.width}px;height:${R.height}px`;
+    flip.style.cssText = `position:absolute;inset:0;transform:scaleX(${dir > 0 ? 1 : -1})`; sheet.style.cssText = `position:absolute;left:0;top:0;width:${W * k}px;height:${h * k}px;will-change:transform`;
+    const bg = mk(W, h), q = bg.getContext('2d'), sl = (x0, x1, f) => poly(q, [x0 + K, 0, x1 + K, 0, x1, h, x0, h], f), E = W - K; sl(0, S * .5, INK); sl(S * .4, S * 1.2, a); sl(S * 1.2, E - S * 1.2, [b, c]); sl(E - S * 1.2, E - S * .4, a); sl(E - S * .5, E, INK);
+    // drifting stripes and little toasts so the panel is never a flat colour
+    const P = 160, pat = mk(W + P, h), g2 = pat.getContext('2d'); for (let i = -2; i < (W + P) / 80 + 1; i++) { g2.globalAlpha = .1; poly(g2, [i * 80 + K, 0, i * 80 + 34 + K, 0, i * 80 + 34, h, i * 80, h], '#ffffff') } g2.globalAlpha = .16; for (let j = 0; j < 5; j++) for (let i = 0; i < (W + P) / 80; i++) toast(g2, i * 80 + (j % 2) * 40, 20 + j * h / 5, .8); g2.globalAlpha = 1;
+    const clip = document.createElement('div'), x0 = (S * 1.2) * k, x1 = (E - S * 1.2) * k, KK = K * k; clip.style.cssText = `position:absolute;inset:0;overflow:hidden;clip-path:polygon(${x0 + KK}px 0,${x1 + KK}px 0,${x1}px 100%,${x0}px 100%)`; px(pat, k); clip.append(pat); sheet.append(px(bg, k), clip); flip.append(sheet); root.append(flip);
+    const mid = document.createElement('div'); mid.style.cssText = 'position:absolute;inset:0;opacity:0;will-change:opacity,transform'; const T1 = mk(60, 64), oy = word ? 62 : 30; toast(T1.getContext('2d'), 2, 6, 2.6, { face: true }); px(T1, k); T1.style.left = (w / 2 - 30) * k + 'px'; T1.style.top = (h / 2 - oy - 14) * k + 'px'; mid.append(T1);
+    if (word) { const t = mk(w, 48); dtext(t.getContext('2d'), word, w / 2, 8, { size: 26, a: .5, fill: 'gold', ow: 3, depth: 3 }); px(t, k); t.style.top = (h / 2 + 8) * k + 'px'; mid.append(t) }
+    const bw = 104, bar = mk(bw + 6, 12), bc = bar.getContext('2d'), by = (h / 2 + (word ? 54 : 38)) * k; bc.fillStyle = INK; bc.fillRect(0, 0, bw + 6, 12); bc.fillStyle = 'rgba(255,255,255,.18)'; bc.fillRect(2, 2, bw + 2, 8); px(bar, k); bar.style.left = (w / 2 - bw / 2 - 3) * k + 'px'; bar.style.top = by + 'px'; const fill = document.createElement('div'); fill.style.cssText = `position:absolute;left:${(w / 2 - bw / 2) * k}px;top:${by + 3 * k}px;width:${bw * k}px;height:${6 * k}px;background:linear-gradient(#fff3b0,${a} 45%);transform-origin:0 50%;transform:scaleX(0);will-change:transform`; mid.append(bar, fill); root.append(mid); document.body.append(root);
+    const x = v => `translate3d(${v * k}px,0,0)`, an = (e, f, o) => e.animate(f, { fill: 'both', ...o }), hide = -M; if (!calm) { an(pat, [{ transform: 'translate3d(' + -P * k + 'px,0,0)' }, { transform: 'translate3d(0,0,0)' }], { duration: 2600, iterations: Infinity }); an(T1, [{ transform: 'translateY(0) scale(1.08,.9)', easing: 'cubic-bezier(.2,.7,.4,1)' }, { transform: `translateY(${-13 * k}px)`, easing: 'cubic-bezier(.6,0,.8,.3)' }, { transform: 'translateY(0) scale(1.08,.9)' }], { duration: 460, iterations: Infinity }) }
+    return { root, in: () => { an(mid, [{ opacity: 0, transform: `translateY(${18 * k}px)` }, { opacity: 1, transform: 'none' }], { duration: calm ? 1 : 180, delay: calm ? 0 : IN * .7, easing: 'cubic-bezier(.2,1.5,.4,1)' }); an(fill, [{ transform: 'scaleX(.04)' }, { transform: 'scaleX(.62)', offset: .3 }, { transform: 'scaleX(.9)' }], { duration: 2400, delay: IN, easing: 'ease-out' }); return calm ? an(root, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 }) && an(sheet, [{ transform: x(hide) }, { transform: x(hide) }], { duration: 120 }) : an(sheet, [{ transform: x(w) }, { transform: x(hide) }], { duration: IN, easing: 'cubic-bezier(.25,.75,.35,1)' }) },
+      out: () => { const at = getComputedStyle(fill).transform; an(fill, [{ transform: at }, { transform: 'scaleX(1)' }], { duration: 110 }); an(mid, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${-14 * k}px)` }], { duration: calm ? 1 : 150, delay: 110, easing: 'ease-in' }); return calm ? an(root, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, delay: 110 }) : an(sheet, [{ transform: x(hide) }, { transform: x(-W) }], { duration: OUT, delay: 160, easing: 'cubic-bezier(.55,.05,.75,.4)' }) } };
+  }
+  const sleep = ms => new Promise(f => setTimeout(f, ms));
+  async function cover(theme, dir = 1) {
+    if (T?.kind === 'cover' && T.phase !== 'out') return; if (T?.dom) T.dom.root.remove(); try { U.audio?.sfx?.('throw', { vol: .45, rate: .8 }) } catch { } grab(old); const th = THEME[theme] || THEME.menu, me = T = { kind: 'cover', phase: 'in', t: 0, release: false, dom: build(th, dir) }, t0 = now_();
+    const run = (a, ms) => Promise.race([a.finished.catch(() => { }), sleep(ms)]); await run(me.dom.in(), IN + 300); if (T !== me) return; me.phase = 'hold'; while (T === me && !(me.release && now_() - t0 > IN + (th[3] ? 520 : 380)) && now_() - t0 < 12000) await sleep(16);
+    if (T !== me) return; me.phase = 'out'; await run(me.dom.out(), OUT + 600); me.dom.root.remove(); if (T === me) T = null;
+  }
+  return {
+    /** called by show() before the new screen becomes current */
+    change(from, to) {
+      if (!from || from === to || NONE.includes(to) || (NONE.includes(from) && to !== 'results')) { if (SET[to]) set = SET[to]; return }
+      const dir = (DEPTH[to] ?? 2) >= (DEPTH[from] ?? 2) ? 1 : -1, next = SET[to]; if (T?.kind === 'cover' && T.phase !== 'out') { if (next) set = next; return }
+      if (next && next !== set && from !== 'settings') { set = next; return cover(next, dir) } if (next) set = next; grab(old); T = { kind: 'slide', t: 0, dir }; try { U.audio?.sfx?.('throw', { vol: .28, rate: 1.25 }) } catch { }
+    },
+    cover, uncover() { if (T?.kind === 'cover') T.release = true }, get covering() { return T?.kind === 'cover' && T.phase !== 'out' }, get covered() { return !T || T.kind !== 'cover' || T.phase !== 'in' },
+    /** ignore presses while the old picture is still up */ get busy() { return veil > .3 || (T?.kind === 'cover' && T.phase !== 'out') },
+    fade(to, secs = .3) { veilTo = to; veilRate = 1 / secs }, get veil() { return veil }, setVeil(v) { veil = veilTo = v }, openTunnel(col) { tunnel = 1; tunnelCol = col || '#fff' },
+    draw(dt) {
+      const { g, w, h, calm } = U; if (T) {
+        T.t += dt; if (T.kind === 'slide') { const p = calm ? 1 : ease.out(T.t / .3); if (p >= 1 || T.t > .3) T = null; else { grab(now); g.clearRect(0, 0, w, h); const x = Math.round(p * w); g.globalAlpha = 1 - p * .6; g.drawImage(old, -T.dir * Math.round(x * .6), 0); g.globalAlpha = 1; g.drawImage(now, T.dir * (w - x), 0) } }
+        else if (T.phase === 'in') { g.clearRect(0, 0, w, h); g.drawImage(old, 0, 0) } // the old picture stays up until the panel has covered it
+      }
+      if (veil !== veilTo) veil += Math.sign(veilTo - veil) * Math.min(Math.abs(veilTo - veil), dt * veilRate); if (veil > 0) { g.globalAlpha = veil; g.fillStyle = '#05030c'; g.fillRect(0, 0, w, h); g.globalAlpha = 1 }
+      if (tunnel > 0) {
+        const p = 1 - tunnel, R = Math.hypot(w, h) * .56, r = R * (calm ? 1 : ease.in(p) * 1.05 + .02); if (calm) { g.globalAlpha = tunnel; g.fillStyle = '#05030c'; g.fillRect(0, 0, w, h); g.globalAlpha = 1 } else {
+          // black everywhere except a round hole, row by row
+          g.fillStyle = '#05030c'; const cx = w / 2, cy = h * .46; for (let y = 0; y < h; y += 2) { const d = r * r - (y - cy) ** 2, x = d > 0 ? Math.sqrt(d) : 0; if (x < cx) { g.fillRect(0, y, Math.ceil(cx - x), 2); g.fillRect(Math.floor(cx + x), y, w, 2) } }
+          for (let i = 0; i < 9; i++) { const u = (i / 9 + p * 1.6) % 1, q = R * (.06 + u * u * 1.15); if (q < r) continue; g.globalAlpha = Math.min(1, u * 3) * tunnel ** .4; const n = 40, th = 1.5 + u * 7; for (let j = 0; j < n; j++) { const a0 = j / n * 6.283 + i * .35 + p * 1.5, a1 = a0 + 6.283 / n * .72, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1); poly(g, [cx + c0 * q, cy + s0 * q, cx + c1 * q, cy + s1 * q, cx + c1 * (q + th), cy + s1 * (q + th), cx + c0 * (q + th), cy + s0 * (q + th)], j % 5 === 0 ? '#fff' : i % 2 ? tunnelCol : C.sun) } } g.globalAlpha = 1
+        } tunnel = Math.max(0, tunnel - dt / .95);
+      }
+    },
+  };
+}

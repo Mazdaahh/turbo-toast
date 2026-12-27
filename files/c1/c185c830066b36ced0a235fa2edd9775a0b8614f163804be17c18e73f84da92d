@@ -1,0 +1,23 @@
+// Rumble Valley: between Old Longneck's legs, round, up her tail, along her back and off the top of her head
+const X=100,Z=-512;
+export default {move:[[60,-665,120,40,-10,-330]],floor:[[110,-640,300,-.6,['#7aa848','#6c9a40','#88b252','#74a24a']]],clear:[[X,Z,70,2],[18,-420,40,2],[150,-600,90,2]],from:1096,to:1290,corners:[[18,-510,38,5],[190,-510,40,6],[190,-690,44,9],[100,-690,44,11]],
+ knots:[[3,0,11],[3,86,49],[3,130,49],[3,160,56]],leaps:[{after:3,off:168,len:92,y:57,land:15}],w:10.5,
+ pads:[{at:[0,40],lat:0},{at:[3,4],lat:0},{at:[3,140],lat:0}],items:[{at:[1,30]},{at:[3,90]}],toast:[{at:[0,20],lat:3,n:9,gap:6},{at:[3,16],lat:3,n:9,gap:6}],
+ look:{road:['#a88a5e','#a08256'],line:'#fff6d0',verge:'#7ab84a',kerb:['#ff8a3a','#fff4d8'],side:['#8a7a5a','#9a8a68','#7a6a4c'],cap:'#8ac850',under:['#6a5638','#5c4a30'],post:['#7a5a34','#e8d8b0'],lamp:['#ffd86a','#ff9a5a'],ring:['#ffd24a'],low:-4,legs:false,sign:'#ffc84a'},
+ // rings of old bone
+ ring(q,i){const{T,add,C}=this.k;for(let k=0;k<9;k++){const a=k/9*6.283;add(q,new T.CylinderGeometry(1,1,8.6,8),C('#f0e4c8'),Math.cos(a)*15,Math.sin(a)*15,0,0,0,a);for(const e of[-1,1])for(const d of[-.8,.8])add(q,new T.SphereGeometry(1.35,7,6),C('#fff4dc'),Math.cos(a)*(15+d)-Math.sin(a)*e*4.4,Math.sin(a)*(15+d)+Math.cos(a)*e*4.4,0)}},
+ set({T,add,box,cyl,sph,C,S,G,scene,bake,H,at,mark,tr,wl,hAt}){const c=['#5a9ab0','#4e8ca4','#68aabc'],b='#e8dcb0',g=new T.Group();g.position.set(X,0,Z);H.room.add(g);
+  // legs either side of the road below, belly over it, the road along her back
+  for(const z of[-31,33])for(const x of[-13,13]){add(g,cyl(6.6,8,34,14),C(c[1]),x,14,z);add(g,cyl(8.4,8.8,4,14),C(c[2]),x,1,z);for(let k=-1;k<2;k++)add(g,sph(1.9,8,6),C(b),x+k*4,1.4,z+7.6)}
+  add(g,sph(1,24,16),C(c[0]),0,33,0,0,0,0,21,14.6,47);add(g,sph(1,20,12),C(b),0,29.6,0,0,0,0,18,13,42);for(let k=0;k<22;k++){const z=-38+k*3.6,q=k%2?1:-1,w=Math.sqrt(1-(z/47)**2)*20.4;add(g,sph(2.6+k%3*.7,9,7),C(c[2]),q*w,34+k%4*2,z,0,0,0,.6,1,1)}
+  // tail: thick to thin under the climbing road, ending on the ground
+  for(let s=mark(3,10),k=0;s<mark(3,96);s+=5.4,k++){const u=(s-mark(3,10))/86,o=at(s,0,{y:-2.6}),w=6+u*13;add(o,sph(1,14,10),C(c[k%2]),0,-w*.52,0,0,0,0,w,w*.62,6.4)}for(let k=0;k<7;k++){const o=at(mark(3,6-k*5),Math.sin(k*.6)*(k*2.2),{y:-4});add(o,sph(1,10,7),C(c[k%2]),(k>1?wl(mark(3,0))+4:0),-1+k*.2,0,0,0,0,5-k*.55,3.4-k*.35,5)}
+  // neck under the last rise and her head below the take-off, looking where you are about to fly
+  for(let s=mark(3,132),k=0;s<mark(3,166);s+=5,k++){const o=at(s,0,{y:-2.4});add(o,sph(1,14,10),C(c[k%2]),0,-8,0,0,0,0,15-k*.5,9,6.4)}
+  for(let s=mark(3,40),k=0;s<mark(3,160);s+=8,k++)for(const q of[-1,1]){const o=at(s,q*(wl(s)+1),{y:.8});add(o,new T.ConeGeometry(1.7,4.6,4),C('#ff8a3a'),0,1.8,0,0,0,q*-.25)}
+  const hd=new T.Group(),jaw=new T.Group();add(hd,sph(12.6,18,12),C(c[0]),0,0,0,0,0,0,1.15,.72,1);add(hd,sph(9.4,16,10),C(c[2]),0,-1.6,-12.6,0,0,0,1,.62,1.2);for(const q of[-1,1]){add(hd,sph(3.6,14,10),S('#ffffff'),q*11,3.4,-6.4);add(hd,sph(2,10,8),S('#1a2030'),q*12.6,3.4,-9);add(hd,sph(.7,6,5),G('#ffffff',1.4),q*12.4,4.6,-10.4);add(hd,sph(1.2,7,5),C('#2a4a58'),q*3.4,1.6,-22.6);add(hd,sph(3.6,10,8),C('#ff9aa8'),q*9.6,-2.6,-13,0,0,0,.6,.7,1)}
+  add(jaw,sph(8,14,10),C(b),0,0,-10,0,0,0,1,.36,1.3);for(let k=0;k<9;k++)add(jaw,new T.ConeGeometry(1.5,12,4),C(k%2?'#4a9a3a':'#7ac850'),(k-4)*1.7,1.6,-19,-1.25,(k-4)*-.25,0);const hb=bake(hd),jb=bake(jaw),o=new T.Group();jb.position.y=-6.4;o.add(hb,jb);tr.put(o,mark(3,165),0,-10,0,true);scene.add(o);
+  // ferns where she grazes, and a youngster trotting beside the road
+  for(let k=0;k<30;k++){const a=k*2.4,r=34+k%5*7,x=X+Math.sin(a)*r,z=Z+Math.cos(a)*r;if(!H.clear(x,z,4))continue;const f=H.W3(x,1,z);for(let j=0;j<7;j++)add(f,new T.ConeGeometry(1,8,4),C(j%2?'#4a9a3a':'#6ab84a'),Math.sin(j*.9)*2,3,Math.cos(j*.9)*2,Math.cos(j*.9)*.6,0,-Math.sin(j*.9)*.6)}
+  const by=new T.Group();add(by,sph(4,12,9),C('#8ac8a8'),0,6,0,0,0,0,1,.9,1.4);for(const x of[-2,2])for(const z of[-3,3])add(by,cyl(1.1,1.3,5,8),C('#74b494'),x,2.4,z);for(let k=0;k<5;k++){add(by,sph(1.9-k*.12,9,7),C('#8ac8a8'),0,8+k*2,-4.6-k*.7);add(by,sph(2-k*.34,8,6),C('#74b494'),0,6-k*.8,5+k*2)}add(by,sph(2.3,10,8),C('#8ac8a8'),0,18,-9,0,0,0,1,.85,1.4);for(const q of[-1,1]){add(by,sph(.8,8,6),S('#ffffff'),q*1.7,18.8,-10.4);add(by,sph(.45,6,5),S('#1a2030'),q*2,18.8,-11)}const bb=bake(by);scene.add(bb);
+  return{update(dt,t){jb.rotation.x=-.08-.14*Math.max(0,Math.sin(t*4));o.rotation.z=Math.sin(t*.6)*.05;const a=t*.35,x=145+Math.sin(a)*16,z=-600+Math.cos(a)*34;bb.position.set(x,2+Math.abs(Math.sin(t*5))*.8,z);bb.rotation.y=Math.atan2(-Math.cos(a)*16,Math.sin(a)*34)}}}};

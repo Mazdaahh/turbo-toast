@@ -1,0 +1,51 @@
+// Cloudbreak Temple hazards: the list (where and when) and one model builder per look.
+// Core moves them; h.k = activity, h.warn = about to strike, h.L = current lateral position.
+import {T,R,rr,add,box,cyl,ico,bake,rngPush} from '../util.js';
+import * as K from './sky_kit.js';
+const {C,G,PAL}=K,L90=Math.PI/2,fr=x=>x-Math.floor(x);
+export const HAZARDS=[
+ {id:'dragonA',look:'dragon',kind:'slide',s:184,lat:-7,to:5,period:6,r:1.3,hit:'spin'},
+ {id:'gustA',look:'gust',kind:'zone',s:402,len:44,lat:0,hw:13,push:7,wind:42,period:4.6,duty:.55,hit:'push'},
+ // temple stones roll round the peak
+ {id:'ballA',look:'ball',kind:'roll',s:700,len:120,lat:4.4,dir:1,speed:13,gap:2.5,sway:1.4,r:1.5,hit:'spin'},
+ {id:'millA',look:'mill',kind:'drop',s:968,lat:-3,hub:14.4,period:3.8,duty:.24,r:2.3,hit:'spin'},
+ {id:'millB',look:'mill',kind:'drop',s:1104,lat:3,hub:14.4,period:3.8,duty:.24,phase:.4,r:2.3,hit:'spin'},
+ {id:'dragonB',look:'dragon',kind:'slide',s:1286,lat:6.5,to:-5,period:5.4,phase:.3,r:1.3,hit:'spin'},
+ {id:'pillarA',look:'pillar',kind:'drop',s:1486,lat:-5.4,period:4.6,duty:.34,r:1.9,hit:'spin'},
+ {id:'pillarB',look:'pillar',kind:'drop',s:1664,lat:5.4,period:4.6,duty:.34,phase:.5,r:1.9,hit:'spin'},
+ {id:'bell',look:'clapper',kind:'slide',s:1776,lat:-5,to:7,period:4,r:1.5,hit:'spin'},
+ {id:'fanA',look:'gust',kind:'zone',s:1924,len:44,lat:0,hw:13,push:8,wind:42,period:4.2,duty:.58,hit:'push'},
+ // half time: bits of the fallen islands drift across the road
+ {id:'rockA',look:'rock',kind:'slide',s:250,lat:-8,to:3,period:6,r:1.5,hit:'spin',from:2},
+ // storm: lightning
+ {id:'boltA',look:'bolt',kind:'drop',s:860,lat:4,period:4,duty:.16,r:2.2,hit:'spin',from:3},
+ {id:'boltB',look:'bolt',kind:'drop',s:1206,lat:-3,period:4.4,duty:.16,phase:.4,r:2.2,hit:'spin',from:3}];
+
+const ringGeo=(r0,r1)=>{const g=new T.RingGeometry(r0,r1,18);g.rotateX(-L90);return g};
+// flat target on the road that brightens while a strike is coming
+const target=(o,r)=>{const m=new T.Mesh(ringGeo(r*.72,r),new T.MeshBasicMaterial({color:'#ff4a30',transparent:true,opacity:.4,depthWrite:false}));m.position.y=.06;o.add(m);const n=new T.Mesh(ringGeo(0,r*.3),m.material);n.position.y=.06;o.add(n);return(h,t)=>{const a=h.warn>0&&h.k<.6?h.warn:h.k;m.material.opacity=.35+.6*a*(.6+.4*Math.sin(t*22));m.scale.setScalar(1+.12*Math.sin(t*6))}};
+const gustMat=dir=>new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{uT:K.uT,k:{value:0},dir:{value:dir}},vertexShader:`varying vec2 v;attribute float ph;varying float q;void main(){v=uv;q=ph;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`uniform float uT,k;varying vec2 v;varying float q;void main(){if(q<0.){float a=fract(v.x*3.-uT*1.6);float c=step(abs(a-.5-abs(v.y-.5)*.6),.13);gl_FragColor=vec4(mix(vec3(1.,.55,.2),vec3(.2,1.1,1.1),1.-k*.8),c*(.3+.55*k));return;}
+ float h=fract(uT*(.55+q*.4)+q);float d=v.x-h*1.5+.25;float a=smoothstep(-.32,0.,d)*step(d,0.)*(1.-abs(v.y-.5)*2.);gl_FragColor=vec4(vec3(1.25),a*(.12+.85*k));}`});
+
+export const makeHazards=({tr})=>h=>{const undo=rngPush(911+h.i*37),o=new T.Group(),done=m=>{undo();const f=m.update;return{obj:o,update(h,dt,t){const d=h.p.distanceTo(K.uP.value)<115;for(const c of o.children)c.visible=d;if(d)f?.(h,dt,t)}}},fix=g=>{const b=bake(g);o.add(b);return b};
+ if(h.look=='ball'){const g=new T.Group();add(g,ico(1.5,2),C('#d9ccc4'),0,0,0);for(const a of[0,L90])add(g,new T.TorusGeometry(1.5,.2,5,16),C(PAL.coral),0,0,0,0,a,0);for(const q of[-1,1])add(g,cyl(.6,.6,.3,8),G('#ffb040',1.6),q*1.42,0,0,0,0,L90);const b=fix(g);b.position.y=1.5;return done({obj:o,update(h,dt){b.rotation.x-=(h.dir??-1)*dt*(h.speed/1.5);b.position.y=1.5+Math.abs(Math.sin(h.S*.35))*.25}})}
+ if(h.look=='mill'){const g=new T.Group();const m=add(g,K.sailGeo(12.6),C('#fff',{vertexColors:true,side:T.DoubleSide}));m.receiveShadow=false;const b=fix(g);b.position.set(0,h.hub,0);const tg=target(o,2.6);
+  return done({obj:o,update(h,dt,t){const q=fr(t/h.period+h.phase);b.rotation.z=Math.PI-(q-(1-h.duty/2))*L90;tg(h,t)}})}
+ if(h.look=='pillar'){const q=Math.sign(h.lat),base=q*(tr.WL(h.s)+2.2)-h.lat,g=new T.Group();K.column(g,8.6,0,0,.95);add(g,cyl(1.02,1.02,.4,8),C(PAL.coral),0,3,0);add(g,cyl(1.02,1.02,.4,8),C(PAL.coral),0,6.6,0);const b=fix(g);b.position.set(base,.55,0);const tg=target(o,2.2);
+  return done({obj:o,update(h,dt,t){const k=h.k*h.k;b.rotation.z=q*(k*1.5+(h.warn*(1-h.k))*.07*Math.sin(t*30));tg(h,t)}})}
+ if(h.look=='clapper'){const c=(h.lat+h.to)/2,g=new T.Group();add(g,ico(1.45,1),C(PAL.gold,{metalness:.35,roughness:.35}),0,0,0);add(g,new T.TorusGeometry(1.45,.24,5,14),C(PAL.coral),0,0,0,L90);const b=fix(g),rod=add(o,cyl(.2,.2,1,6),C('#7a4a2e'));b.position.y=1.7;const tg=target(o,1.9);
+  return done({obj:o,update(h,dt,t){const x=c-h.L,y=10,l=Math.hypot(x,y-1.7);b.position.y=1.6+x*x*.025;rod.position.set(x/2,(y+b.position.y)/2,0);rod.scale.set(1,l,1);rod.rotation.z=-Math.atan2(x,y-1.7);b.rotation.z=rod.rotation.z;tg(h,t)}})}
+ if(h.look=='rock'){const g=new T.Group(),r=h.r*1.15;add(g,K.rock(r,.9),C('#a06aa8'),0,0,0);add(g,K.rock(r*.85,.4),C('#92cf62'),0,r*.55,0);for(let i=0;i<4;i++)add(g,ico(.2,0),G('#ff6a3a',2),Math.cos(i*1.6)*r*.95,-.1,Math.sin(i*1.6)*r*.95);const b=fix(g),tg=target(o,r);return done({obj:o,update(h,dt,t){b.position.y=1.5+Math.sin(t*2+h.i)*.25;b.rotation.y=t*.6;tg(h,t)}})}
+ if(h.look=='dragon'){ // paper parade dragon: a head and hoop body that ripples as it crosses
+  const g=new T.Group(),q=Math.sign(h.to-h.lat);add(g,box(1.5,1.2,1.3),C(PAL.coral),0,0,0);add(g,box(.8,.5,1.1),C('#ffe0a0'),.95,-.2,0);for(const z of[-.45,.45]){add(g,ico(.28,0),G('#fff2a0',1.7),.5,.62,z);add(g,new T.ConeGeometry(.16,.9,4),C(PAL.gold),-.35,.95,z,0,0,.5)}add(g,box(.7,.14,1.5),C(PAL.gold),-.75,.3,0);const head=fix(g),seg=[],sg=(()=>{const g=new T.Group();add(g,cyl(.52,.52,.62,8),C('#fff'),0,0,0,0,0,L90);add(g,box(.3,.45,.1),C(PAL.gold),0,.6,0);return K.merge(g)})();
+  const S=K.C('#fff',{vertexColors:true}),I=new T.InstancedMesh(sg,S,6),M=new T.Matrix4();I.castShadow=true;I.frustumCulled=false;for(let i=0;i<6;i++)I.setColorAt(i,new T.Color(['#1fb5b0','#ffe0a0','#f0503f'][i%3]));o.add(I);const tg=target(o,1.6);let d=q;
+  return done({obj:o,update(h,dt,t){const want=h.vel*1>=0?1:-1;d+=(want-d)*Math.min(1,dt*5);head.position.y=1.5+Math.sin(t*4)*.3;head.rotation.y=d>0?0:Math.PI;for(let i=0;i<6;i++){M.makeScale(1-i*.1,1-i*.1,1-i*.1);M.setPosition(-d*(1.05+i*.66),1.5+Math.sin(t*4-(i+1)*.7)*.35,Math.sin(t*3-i*.8)*.2);I.setMatrixAt(i,M)}I.instanceMatrix.needsUpdate=true;tg(h,t)}})}
+ if(h.look=='bolt'){const P=[];let x=0,z=0;for(let i=0;i<9;i++){const y0=i*4.5,y1=y0+4.5,a=i?x:0,b=z;x=rr(-1.4,1.4)*(i+1)*.3;z=rr(-1,1);const w=.28+i*.03;P.push([a,y0,b,x,y1,z,w])}const g=new T.Group();for(const[a,y0,b,c,y1,d,w]of P){const L=Math.hypot(c-a,y1-y0,d-b);const m=add(g,box(w,L+.2,w),G('#cfe4ff',4),(a+c)/2,(y0+y1)/2,(b+d)/2);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(c-a,y1-y0,d-b).normalize())}const b=fix(g),tg=target(o,2.4);
+  return done({obj:o,update(h,dt,t){b.visible=h.k>.3&&Math.sin(t*50)>-.6;if(h.k>.3&&h.grow>.9)K.uFlash.value=Math.max(K.uFlash.value,.5);tg(h,t)}})}
+ // gust: arrows painted along the road plus streaks blowing across; built in world space, then brought into the zone's own frame
+ const Rd=tr.road(h.road),dir=Math.sign(h.push),P=[],U=[],Q=[],a0=Rd.at(h.s,h.lat),M=new T.Matrix4().makeRotationY(Math.atan2(-a0.t.x,-a0.t.z)).setPosition(a0.p).invert();
+ const quad=(a,b,c,d,q)=>{for(const[p,u]of[[a,[0,0]],[b,[1,0]],[c,[0,1]],[b,[1,0]],[d,[1,1]],[c,[0,1]]]){const v=p.clone().applyMatrix4(M);P.push(v.x,v.y,v.z);U.push(...u);Q.push(q)}};const w=h.hw*.9*dir;
+ for(let s=h.s+2;s<h.s+h.len-1;s+=5.5)quad(Rd.at(s,-w,.05).p,Rd.at(s,w,.05).p,Rd.at(s+2.4,-w,.05).p,Rd.at(s+2.4,w,.05).p,-1);
+ for(let i=0;i<46;i++){const s=h.s+R()*h.len,y=rr(.4,6.5),l=rr(-1.5,1.5);const W=w*1.25;quad(Rd.at(s,-W,y).p,Rd.at(s+l,W,y+.6).p,Rd.at(s,-W,y+.2).p,Rd.at(s+l,W,y+.85).p,R())}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));g.setAttribute('ph',new T.Float32BufferAttribute(Q,1));const m=new T.Mesh(g,gustMat(dir));o.add(m);return done({obj:o,update(h){m.material.uniforms.k.value=Math.max(h.k,h.warn*.4)}})};

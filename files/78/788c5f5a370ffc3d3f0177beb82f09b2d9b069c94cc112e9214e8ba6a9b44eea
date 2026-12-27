@@ -1,0 +1,165 @@
+// LUCKY RAT STRIP: a night lap through a rat-run casino resort.
+// Zones in lap order (distances come from casino_layout.js): strip and marquee, dancing fountains, slot machine gate, roulette hall (full circle, climbing),
+// card canyon, dice tunnel, pinball S-chain, cheese vault bend (hidden route from lap 2), sky lounge hairpin, champagne drop, revue bend (hidden backstage), hotel strip.
+// Files: casino_layout (road plan), casino_kit (batcher, atlas, materials), casino_life (moving things, obstacle models), casino_sets (scenery), this file (definition, floors, rails, laps).
+import {grand} from './grand.js';import HUGE from './big/casino.js';
+import {T,R,rr,ss} from '../util.js';
+import {Z,LEN,points,height,spot,bridge} from './casino_layout.js';
+import {roadkit,gateUp} from './roadkit.js';
+import {V,C,WHITE,Batch,frame,sub,materials,time,cheer,rich,GOLD,RED,GREEN,CREAM} from './casino_kit.js';
+import {ratCrowd,model} from './casino_life.js';
+import * as SETS from './casino_sets.js';
+
+const W=9.4,RIM=2.8,WALL=W+RIM;
+const z2=(k,d=0,e=0)=>Z[k][e]+d;
+// half width along the lap: tight in the old resort, wide and breathing on the new south side
+const WIDTHS=[[0,11.4],[z2('fountain',-10),11],[z2('fountain',20),10],[z2('slot'),9.4],[z2('drop',20),9.4],[z2('landing',10),11],[z2('dodge1'),9.4],[z2('strip2'),9.4],[z2('back'),11],[z2('turnS',20),9.4],[z2('bingo',30),12.5],[z2('bingo',0,1),10],[z2('doors',20),9],[z2('doors',-20,1),9],[z2('uturn',40),13],[z2('pool',20),11],[z2('pool',100),12],[z2('pool',0,1),9.5],[z2('bank'),11],[z2('last',20),13],[z2('boulevard'),11],[z2('grid'),13.5],[z2('grid',140),9.5],[z2('grid',-60,1),12.4]];
+const EDGES=[{from:z2('bingo',4),to:z2('bingo',0,1)-4,side:1},{from:z2('pool',30),to:z2('pool',140),side:1},{from:z2('pool',30),to:z2('pool',140),side:-1}];
+// the roulette doors: two side roads that leave the house road and swing out. The wheel picks one of them for lap 2 and again for lap 3
+const sm=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
+const door=side=>{const a=z2('doors',14),b=z2('doors',-14,1),o=[];for(let i=0;i<=30;i++){const t=i/30,p=spot(a+(b-a)*t,side*(3+29*sm(Math.min(t,1-t)/.34)));o.push([p.x,p.y,p.z])}return o};
+export const HUB=(()=>{const a=spot(Z.wheel[0]);return V(a.x,0,a.z-31)})(); // centre of the roulette wheel
+const z=(k,d=0,e=0)=>Z[k][e]+d; // z('pin1',5) = 5 m into that zone, z('pin1',-4,1) = 4 m before its end
+const vaultPts=bridge(z('vault',-20),-5,30,z('vault',20,1),-5,30,22),showPts=bridge(z('dodge1',-6),5,0,z('dodge2',6,1),5,0,40);
+
+const hazards=[
+ // every lap: 9
+ {id:'ball1',kind:'roll',s:z('wheel',-14,1),lat:-1,len:158,speed:11,gap:1,sway:4,r:1.4,hit:'spin'},
+ {id:'chips1',kind:'slide',s:z('canyon1',22),lat:-6,to:1,period:5,r:1.35,hit:'bump'},
+ {id:'die1',kind:'roll',s:z('dice',-1,1),lat:-4,len:46,speed:8,gap:1.4,r:1.5,hit:'spin'},
+ {id:'bump1',kind:'post',s:z('pin1',14),lat:-4.4,r:1.45,hit:'bump'},
+ {id:'bump3',kind:'post',s:z('pin2',31),lat:-1.4,r:1.45,hit:'bump'},
+ {id:'flip1',kind:'zone',s:z('pin2',12),lat:6.6,len:5,hw:2.8,push:-16,period:2.6,duty:.4,hit:'push'},
+ {id:'ball3',kind:'roll',s:z('bingo',0,1),lat:-4,len:70,speed:10,gap:1.6,r:1.6,hit:'spin'},
+ {id:'chips3',kind:'slide',s:z('doors',120),lat:-6,to:2,period:5,r:1.35,hit:'bump'},
+ {id:'cart1',kind:'slide',s:z('boulevard',50),lat:-7,to:7,period:6,r:1.5,hit:'spin'},
+ // lap 2
+ {id:'coins1',kind:'zone',s:z('slot',26),lat:-4.6,len:13,hw:3,hit:'slip',from:2},
+ {id:'chips4',kind:'slide',s:z('pool',90),lat:7,to:-7,period:6.4,r:1.35,hit:'bump',from:2},
+ // lap 3
+ {id:'ball2',kind:'roll',s:z('wheel',-14,1),lat:1,len:158,speed:16,gap:1,phase:.45,sway:-4,r:1.4,hit:'spin',from:3},
+ {id:'fall1',kind:'post',s:z('canyon1',36),lat:6.3,r:1.9,hit:'spin',from:3},
+ {id:'cart2',kind:'slide',s:z('boulevard',140),lat:7,to:-7,period:5.6,r:1.5,hit:'spin',from:3}];
+
+const def={id:'casino',rev:2,name:'Lucky Rat Strip',blurb:'Spin the wheel, tilt the table, rob the cheese vault.',difficulty:2,color:'#e8a020',accent:'#e01a34',seed:77,laps:3,
+ points,width:W,wall:WALL,widths:WIDTHS,edges:EDGES,offroad:'pavement',
+ branches:[{id:'vault',name:'The Cheese Vault',points:vaultPts,width:4.5,wall:5.6,from:2},{id:'backstage',name:'Backstage',points:showPts,width:4.5,wall:5.6},
+  {id:'reddoor',name:'The Red Door',hidden:false,lure:.3,wheel:1,grace:5,width:7,wall:9.2,points:door(-1)},{id:'blackdoor',name:'The Black Door',hidden:false,lure:.3,wheel:2,grace:5,width:7,wall:9.2,points:door(1)}],
+ pads:[{s:z('strip',-6,1),lat:3.6},{s:z('exit',14),lat:0},{s:z('dice',14),lat:0},{s:z('vaultin',10),lat:4},{s:z('strip2',26),lat:-3.6},{s:z('bingo',10),lat:-4},{s:z('uturn',-10,1),lat:0},{s:z('bank',4),lat:4},{s:z('grid',60),lat:-3},{road:3,s:120,lat:0},{road:4,s:120,lat:0}],
+ items:[{s:z('slot',42)},{s:z('canyon2',-4)},{s:z('pin2',-3)},{s:z('roof',18)},{s:z('strip2',8)},{s:z('bingo',40)},{s:z('doors',80)},{road:3,s:80,n:3},{road:4,s:80,n:3},{s:z('pool',16)},{s:z('last',10)},{s:z('grid',100)}],
+ ramps:[{s:z('drop',12),power:7},{s:z('boulevard',20),power:7}],hazards,
+ toast:[{s:20,lat:-3,n:4,gap:4},{s:z('fountain',10),lat:5.5,n:6,gap:5},{s:z('wheel',14),lat:-5.5,n:8,gap:5},{s:z('canyon2',8),lat:-6.6,n:4,gap:4},{s:z('pin3',14),lat:6,n:4,gap:4},{s:z('hairpin',14),lat:5.8,n:6,gap:4},{s:z('bingo',20),lat:6,n:8,gap:4},{s:z('uturn',30),lat:-6,n:7,gap:4},{s:z('pool',60),lat:0,n:8,gap:4},{s:z('grid',30),lat:4,n:7,gap:4},
+  {road:1,s:12,lat:0,n:10,gap:4.6},{road:2,s:18,lat:0,n:10,gap:6},{road:3,s:60,lat:0,n:6,gap:5},{road:4,s:150,lat:0,n:6,gap:5}],
+ sky:{top:'#071428',mid:'#2a1a3c',hor:'#b4562a',sun:'#ffdca8',sunI:.8,dir:[.86,.27,-.2],sunR:.9984,cloud:.45,cloudC:'#7a3a34',cloudS:'#1c1428',stars:.9},
+ fog:{color:'#3a1a1e',density:.0062},hemi:{sky:'#c0a8d8',ground:'#7a4038',intensity:.62},sun:{dir:[.45,1,.4],color:'#cfd0ff',intensity:1.15},
+ post:{bloom:[.3,.4,1.3],shaft:0,exp:1.12,grade:[1.04,1,.94],env:.6},
+ stageText:{2:'THE WHEEL SPINS!',3:'ALL BETS ARE OFF!'},
+ build({scene,track,quality}){return new Casino(scene,track,quality)}};
+
+// floor of each zone: [from s, material, road tint, off-road material, off-road tint, rail pad, pad 2]
+const F=[[0,'asphalt','#6e6078','carpet','#ffffff',RED,'#8a0c1c'],[z('fountain',4),'asphalt','#6e6078','marble','#e8c890','#0e7a4a','#0a5a38'],[z('slot',10),'felt','#8a1830','carpet','#ffffff',RED,'#8a0c1c'],
+ [z('wheel',-2),'felt','#a81428','carpet','#d8ffe0','#0e7a4a','#0a5a38'],[z('exit',2),'felt','#0e7a4a','carpet','#ffffff',WOODC(),'#8a4a20'],[z('dice',0),'marble','#c03048','felt','#4a0a18',RED,CREAM],
+ [z('pin1',-1),'felt','#164a60','carpet','#80e8c0','#e8a020','#c8142c'],[z('vaultin',0),'marble','#d8a850','marble','#a86a28','#8a90a0','#5a6070'],[z('roof',4),'marble','#f0dcc0','carpet','#90d8a8',CREAM,'#d8b880'],
+ [z('drop',8),'asphalt','#94606c','carpet','#ffffff',RED,GOLD],[z('strip2',0),'asphalt','#6e6078','marble','#d8b088','#0e7a4a','#0a5a38'],[z('turnS'),'felt','#5a1a6a','carpet','#c8a0ff',GOLD,'#7a2a8a'],[z('doors',0),'felt','#0e5a40','carpet','#ffffff',GOLD,'#0a4a34'],[z('uturn',0),'marble','#e8d0b8','marble','#80d8e0',CREAM,'#20a0b0'],[z('bank',0),'marble','#d8a850','marble','#a86a28',GOLD,'#8a5a10'],[z('last',0),'asphalt','#6e6078','carpet','#ffffff',RED,'#8a0c1c'],[LEN+1]];
+function WOODC(){return '#b8702a'}
+const fz=s=>{let i=0;while(F[i+1][0]<=s)i++;return F[i]};
+const FLOORS=['asphalt','felt','marble','carpet'],AREA={solid:106,gold:106,tower:159,neon:159,bulb:159,halo:212,asphalt:265,felt:265,marble:265,carpet:265};
+
+class Casino{
+ constructor(scene,track,quality){
+  time.value=0;cheer.value=1;rich.value=0;Object.assign(this,{scene,tr:track,low:quality=='low',M:materials(),chunks:new Map(),areas:new Map(),rats:[],spots:[],live:[],stages:[],n:1,W,WALL,HUB,LEN,z});this.uv=this.M.uv;
+  this.samples=[];for(let s=0;s<LEN;s+=9){const p=track.at(s).p;this.samples.push([p.x,p.y,p.z])}
+  this.floors();this.rails();this.terrain();
+  this.RK=roadkit({scene,tr:track,W});for(const f of ['reset','start','fountains','slot','hall','canyon','dice','pinball','vault','lounge','champagne','revue','bingo','doors','poolside','bank','boulevard','strip','skyline'])SETS[f](this);
+  this.flush();
+  this.lights=[0,1,2].map(()=>{const l=new T.PointLight('#ffb050',0,46,1.4);scene.add(l);return l});
+  this.fogOut=new T.Color('#35182a');this.fogIn=new T.Color('#4a1a14');
+ }
+ /* ===== chunks: geometry is collected per area so off-screen areas are culled ===== */
+ // (shadow casters in small areas, cheap flat things in large ones, which keeps draw calls low)
+ ch(p){const k=Math.floor(p.x/53)+','+Math.floor(p.z/53);let c=this.chunks.get(k);if(!c){c={};for(const n in AREA){const a=AREA[n],i=n+Math.floor(p.x/a)+','+Math.floor(p.z/a);let b=this.areas.get(i);if(!b)this.areas.set(i,b=Object.assign(new Batch(),{k:n}));c[n]=b}this.chunks.set(k,c)}return c}
+ cf(m){return this.ch(V().setFromMatrixPosition(m))}
+ // frame on road rd: x = right, +z towards the approaching driver
+ tf(s,lat=0,y=0,rd=this.tr){const a=rd.at(s,lat,y);return frame(a.p,a.t.clone().negate())}
+ // frame at the road side, +z facing the road
+ sf(s,lat,y=0,rd=this.tr){const a=rd.at(s,lat,y);return frame(a.p,a.r.clone().multiplyScalar(-Math.sign(lat)))}
+ // additive light pool lying in frame m
+ pool(m,x,y,z,w,d,col,c=this.cf(m)){const q=(a,b)=>V(x+a*w/2,y,z+b*d/2).applyMatrix4(m);c.halo.quad(q(-1,1),q(1,1),q(1,-1),q(-1,-1),col,[0,0,1,1])}
+ sign(c,m,x,y,z,w,uv,k=1.7,fx=0,flip=0){const h=w*uv.h/uv.w;c.neon.face(m,x,y,z,w,h,C('#fff',k),uv,fx,flip);return h}
+ rat(m){this.rats.push(m)}
+ // strip along a road between two (lat,y) lines. key = batch name (or function of s)
+ strip(rd,key,s0,s1,la,ya,lb,yb,col,{step=2,uv,fx=0,skip}={}){const n=Math.max(1,Math.round((s1-s0)/step)),L=(s1-s0)/n;const fa=typeof la=='function'?la:()=>la,fb=typeof lb=='function'?lb:()=>lb;let p=rd.at(s0,fa(s0),ya).p,q=rd.at(s0,fb(s0),yb).p;
+  for(let i=0;i<n;i++){const s=s0+i*L,e=s+L,p2=rd.at(e,fa(e),ya).p,q2=rd.at(e,fb(e),yb).p;if(!skip?.(s+L/2,p,q))this.ch(p)[typeof key=='function'?key(s+L/2):key].quad(p,q,q2,p2,col(s+L/2),uv?uv(s,e):WHITE,fx);p=p2;q=q2}}
+ // wall profile at lateral distance l on side q: list of [offset outwards, height, colour fn, fx, batch]
+ profile(rd,q,l,pts,s0,s1,o={}){for(let i=0;i<pts.length-1;i++){const[a,ya]=pts[i],[b,yb,col,fx=0,key='solid']=pts[i+1],f=typeof col=='function'?col:()=>col,uv=key=='bulb'?(s,e)=>null:o.uv;
+   if(key=='bulb'){const add=d=>typeof l=='function'?s=>l(s)+d:l+d;this.strip2(rd,q,add(a),ya,add(b),yb,s0,s1,f,fx,o.skip);continue}
+   const off=(d,g)=>typeof l=='function'?s=>g*(l(s)+d):g*(l+d);q>0?this.strip(rd,key,s0,s1,off(a,1),ya,off(b,1),yb,f,{fx,skip:o.skip,uv}):this.strip(rd,key,s0,s1,off(b,-1),yb,off(a,-1),ya,f,{fx,skip:o.skip,uv})}}
+ // bulbs running along the road
+ strip2(rd,q,a,ya,b,yb,s0,s1,col,fx,skip){const n=Math.round((s1-s0)/3),L=(s1-s0)/n;for(let i=0;i<n;i++){const s=s0+i*L,e=s+L;if(skip?.(s+L/2))continue;const A=typeof a=='function'?a:()=>a,B=typeof b=='function'?b:()=>b,p=rd.at(s,q*A(s),ya).p,p2=rd.at(e,q*A(e),ya).p,r2=rd.at(e,q*B(e),yb).p,r=rd.at(s,q*B(s),yb).p,U=[i*4,0,i*4+4,1],c=this.ch(p).bulb;
+   q>0?c.quad(p2,p,r,r2,col(s),[U[2],0,U[0],1],fx):c.quad(p,p2,r2,r,col(s),U,fx)}}
+
+ floors(){
+  const tr=this.tr,cols=new Map(),col=(h,k)=>C(h,k),ring=s=>s>Z.wheel[0]&&s<Z.wheel[1];
+  // road
+  const w=s=>tr.W(s),nw=s=>-tr.W(s),out=(s,q)=>q*(tr.open(s,q,.5)||!tr.dropAt(s,q)?tr.WL(s)+.2:tr.W(s)+.75);
+  this.strip(tr,s=>fz(s)[1],0,LEN,nw,0,w,0,s=>{if(ring(s)){const i=Math.floor((s-Z.wheel[0])/5.27);return i==18?C('#0c9a52'):i%2?C('#1c1218'):C('#a81428')}
+   if(s>Z.dice[0]&&s<Z.dice[1])return C(Math.floor(s/6)%2?'#c03048':'#e8c8a0');if(s>Z.roof[0]+4&&s<Z.drop[0]+8)return C(Math.floor(s/4)%2?'#e8d4b4':'#2f8a68');return C(fz(s)[2])},{uv:(s,e)=>[0,s/6,2.7,e/6],step:1.75});
+  // off-road aprons
+  for(const q of[-1,1]){const a=q<0?s=>out(s,-1):w,b=q<0?nw:s=>out(s,1);this.strip(tr,s=>fz(s)[3],0,LEN,a,0,b,0,s=>C(fz(s)[4]),{uv:(s,e)=>[0,s/6,.5,e/6]});
+   // gold edge line; a loud striped lip and a side face where there is no wall
+   this.strip(tr,'neon',0,LEN,q<0?nw:s=>w(s)-.28,.025,q<0?s=>.28-w(s):w,.025,s=>C(GOLD,ring(s)?1.15:.95))}
+  for(const e of EDGES){const q=e.side,l=d=>s=>q*(tr.W(s)+d),two=(key,y0,y1,a,b,col,o)=>q>0?this.strip(tr,key,e.from,e.to,l(a),y0,l(b),y1,col,o):this.strip(tr,key,e.from,e.to,l(b),y1,l(a),y0,col,o);
+   two('neon',.04,.04,.1,.75,s=>C(Math.floor(s/2)%2?'#ffe9a0':'#ff5a1e',1.2));two('solid',0,-4,.76,.76,()=>C('#4a1418'),{fx:.1});
+   for(const s of[e.from,e.to]){const m=this.tf(s,q*(tr.W(s)+.8)),c=this.cf(m);c.gold.box(m,0,1.4,0,.6,2.8,.6,C(GOLD),.2);c.neon.box(m,0,3.1,0,.7,.7,.7,C('#ff3a2a',3),1.2)}}
+  // centre dashes (diamond shaped would cost more than it gives)
+  for(let s=5;s<LEN-4;s+=9)if(!ring(s)&&!(s>Z.doors[0]&&s<Z.doors[1])&&!(s>Z.pin1[0]-2&&s<Z.pin3[1])&&!(s>Z.roof[0]&&s<Z.drop[0]))this.strip(tr,'neon',s,s+3.4,-.12,.025,.12,.025,()=>C('#ffe0a0',.6));
+  // numbers on the roulette road
+  for(let i=1;i<38;i++){const s=Z.wheel[0]+i*5.27+2.6,m=this.tf(s,0,.03),c=this.cf(m);for(const x of[-4,4])c.solid.quad(...[[-1.5,1.5],[1.5,1.5],[1.5,-1.5],[-1.5,-1.5]].map(([a,b])=>V(x+a,0,b).applyMatrix4(m)),C('#fff'),this.uv.num[i==18?2:i%2?(i%4==1?1:3):(i%4?0:4)],.3)}
+  // pinball inserts: lit arrows pointing the way
+  for(let s=Z.pin1[0]+4;s<Z.pin3[1];s+=7)for(const x of[-2.4,2.4]){const m=this.tf(s,x,.03);this.cf(m).neon.quad(...[[-.9,.9],[.9,.9],[.9,-.9],[-.9,-.9]].map(([a,b])=>V(a,0,b).applyMatrix4(m)),C('#fff',.95),this.uv.arrow,2+(1-(s/28)%1)*.98)}
+  // branches
+  for(const B of tr.branches){const v=B.id=='vault',red=B.id=='reddoor',blk=B.id=='blackdoor',dr=red||blk,hw=dr?B.w+.2:5.8,far=(s,p,k)=>{const n=tr.nearMain(p.x,p.z);return n.d<tr.W(n.s)+k};
+   this.strip(B,v?'marble':'felt',0,B.len,-hw,.012,hw,.012,s=>{const k=Math.floor(s/3)%2;return v?C(k?'#e8b850':'#b88838'):blk?C(k?'#241c34':'#342a48'):C(k?'#8a1428':'#a81c34')},{uv:(s,e)=>[0,s/6,1.9,e/6],skip:(s,p,q)=>far(s,p.clone().add(q).multiplyScalar(.5),-.5)});
+   for(const q of[-1,1]){const l=dr?B.w-.3:4.5;this.strip(B,'neon',0,B.len,q*l-.1,.03,q*l+.1,.03,()=>C(v?'#ffe08a':red?'#ff5a4a':blk?'#c8a0ff':'#ffb050',.9),{skip:(s,p)=>far(s,p,3.2)});
+    if(dr)this.profile(B,q,B.wall,[[0,0],[0,.5,C(GOLD),.15,'gold'],[-.1,.9,C(red?RED:'#2a2040'),.2],[.4,1,C(red?RED:'#2a2040'),.2],[.4,-1,C('#3a0a14'),.1]],0,B.len,{skip:s=>far(s,B.at(s,q*B.wall).p,RIM+1)})}}
+ }
+ rails(){ // craps-table rail: bulbs, gold trim, padded roll, and a skirt that hides the ground beyond
+  const tr=this.tr,pad=k=>s=>C(Math.floor(s/4)%2?fz(s)[5]:fz(s)[6]);
+  for(const q of[-1,1]){const skip=s=>tr.open(s,q,.5)||tr.dropAt(s,q);
+   this.profile(tr,q,s=>tr.WL(s),[[0,0],[-.04,.1,C(GOLD),.1,'gold'],[-.04,.42,()=>C('#ffc878',1.45),.5,'bulb'],[-.12,.5,C(GOLD),.15,'gold'],[-.2,.78,pad(),.16],[-.02,1.06,pad(),.22],[.3,1.14,pad(),.2],[.62,.98,pad(),.12],[.62,-2.4,s=>C('#4a1418'),.06]],0,LEN,{skip})}
+ }
+ // land between and around the roads: follows the nearest road, desert further out
+ ground(x,zz){const n=this.tr.near(x,zz);if(Math.hypot(x-HUB.x,zz-HUB.z)<55)return-1.6;let a=0,b=0;for(const[X,Y,Q]of this.samples){const d=(X-x)**2+(Q-zz)**2+4,w=1/(d*d*d);a+=Y*w;b+=w}
+  for(const e of EDGES)if(n.s>e.from-6&&n.s<e.to+6&&n.d<34&&(n.d<this.tr.W(n.s)||n.side==e.side||n.s>=Z.pool[0]))return-8;let h=a/b;h+=(n.y-h)*(1-ss(WALL+4,WALL+20,n.d));const up=n.path?0:n.s>Z.roof[0]-16&&n.s<Z.landing[1]-8,sl=Math.abs(this.tr.t[n.i].y);h*=1-(up?ss(WALL+1,WALL+13,n.d):ss(30,52,n.d));h-=n.d<WALL+7?.35+sl*9:.12;return h}
+ terrain(){
+  const cell=this.low?12:9,x0=-200,x1=650,z0=-340,z1=500,nx=Math.ceil((x1-x0)/cell),nz=Math.ceil((z1-z0)/cell),H=[],b=[new Batch(),new Batch()];
+  for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){const x=x0+i*cell,y=z0+j*cell,n=this.tr.nearMain(x,y);H.push({p:V(x,this.ground(x,y),y),n})}
+  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=H[j*(nx+1)+i],q=H[j*(nx+1)+i+1],d=H[(j+1)*(nx+1)+i],e=H[(j+1)*(nx+1)+i+1],s=a.n.s,inn=a.n.d<31&&s>Z.exit[0]&&s<Z.vaultin[0],k=1.05-.25*Math.min(1,a.n.d/160)+rr(-.05,.05);
+   b[inn?1:0].quad(d.p,e.p,q.p,a.p,inn?C('#fff',.85):new T.Color('#c89a78').multiplyScalar(k),[a.p.x/7,a.p.z/7,q.p.x/7,d.p.z/7])}
+  this.scene.add(...[['sand',0],['carpet',1]].map(([k,i])=>{const m=b[i].mesh(this.M[k]);m.receiveShadow=true;return m}));
+ }
+ flush(){
+  const low=this.low;this.cull=[];const add=m=>{this.scene.add(m);const b=m.boundingSphere||m.geometry.boundingSphere;this.cull.push({m,x:b.center.x,z:b.center.z,r:b.radius})};
+  for(const b of this.areas.values()){if(!b.n)continue;const k=b.k,m=b.mesh(this.M[k]);m.castShadow=k=='solid'||k=='tower';m.receiveShadow=m.castShadow||k=='gold'||FLOORS.includes(k);if(k=='halo')m.renderOrder=2;add(m)}
+  // crowd, one instanced mesh per area
+  const mk=ratCrowd(),G=new Map();for(const m of this.rats){if(low&&R()<.5)continue;const k=Math.floor(m.elements[12]/120)+','+Math.floor(m.elements[14]/120);G.has(k)?G.get(k).push(m):G.set(k,[m])}for(const l of G.values())add(mk(l));
+ }
+ // a batch set that moves as one: returns a group; parts are keyed by material
+ group(parts){const g=new T.Group();for(const k in parts){if(!parts[k].n)continue;const m=parts[k].mesh(this.M[k]);m.matrixAutoUpdate=true;m.castShadow=k=='solid'||k=='gold';m.receiveShadow=true;g.add(m)}this.scene.add(g);return g}
+ // obstacles far from the player are not drawn (the core shows them again next frame)
+ hazard(h){const m=model(h,this.M);if(!m)return m;const up=m.update;m.update=(h,dt,t)=>{if(this.pp&&h.p.distanceToSquared(this.pp)>Math.min(125,this.far||125)**2){m.obj.visible=false;return}up?.(h,dt,t)};return m}
+ get stageText(){return{2:'THE WHEEL SPINS!',3:'ALL BETS ARE OFF!'}}
+ deep(x,zz){const n=this.tr.nearMain(x,zz);for(const e of EDGES)if(n.s>e.from-20&&n.s<e.to+20)return n.s<Z.pool[0]?{y:-3.4,color:'#ffc23a',glow:.3}:{y:-3,color:'#60e8d8',glow:.2};return null}
+ stage(n){this.n=n;if(n==1)rich.value=0;for(const f of this.stages)f(n)}
+ event(n){if(n=='go'||n=='finish')this.boostCheer=3}
+ update(dt,t,p,race){
+  time.value=t;this.race=race?.track==this.tr?race:null;rich.value+=((this.n>1?1:0)-rich.value)*Math.min(1,dt*3);this.boostCheer=Math.max(0,(this.boostCheer||0)-dt);cheer.value=1+(this.boostCheer||0)*.6;
+  if(p){(this.pp||=V()).copy(p);const q=this.tr.locate(p.x,p.z,this.hint&&this.tr.p[this.hint].distanceToSquared(p)<900?this.hint:null);this.hint=q.i;const s=q.s;this.far=s>Z.slot[0]+24&&s<Z.exit[0]+18?118:s>60&&s<Z.slot[0]+30?185:s>=Z.exit[0]&&s<Z.dice[1]-8?150:s<Z.vault[0]&&s>Z.exit[0]?195:250;const inside=ss(Z.slot[0]-6,Z.slot[0]+18,s)*(1-ss(Z.exit[1]-10,Z.canyon2[0],s)),f=this.scene.fog;if(f)f.color.copy(this.fogOut).lerp(this.fogIn,inside);
+   // three real lamps hop between the nearest listed spots
+   if(!this.lt||t>this.lt||t<this.lt-1){this.lt=t+.35;const a=this.spots;for(const l of a)l.d=l.p.distanceToSquared(p);a.sort((x,y)=>x.d-y.d);this.lights.forEach((l,i)=>{const o=a[i];if(o){l.position.copy(o.p);l.color.copy(o.c);l.intensity=o.k;l.distance=o.r||46}})}}
+  for(const f of this.live)f(dt,t,p);
+  // hide what fog or walls hide anyway: areas far away, and nearly everything else while inside the roulette hall
+  if(p){const far=this.far;for(const c of this.cull)c.m.visible=Math.hypot(c.x-p.x,c.z-p.z)-c.r<far}
+ }
+}
+export default grand(def,HUGE);

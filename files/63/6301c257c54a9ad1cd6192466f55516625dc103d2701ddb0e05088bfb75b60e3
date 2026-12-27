@@ -1,0 +1,15 @@
+// Easy-to-edit balance knobs.
+// Obstacles left out of each map (ids from the map files). Delete an id here to bring that obstacle back.
+const c=s=>s.split(' ');
+export const CUT={
+ 
+ };
+// Hidden routes never have obstacles: finding one is the reward. On Easy, a third of what is left on the main road goes too
+export const hazardsFor=(def,difficulty)=>{const L=(def.hazards||[]).filter(h=>(!h.road||def.branches[h.road-1]?.hidden===false)&&!(CUT[def.id]||[]).includes(h.id));return difficulty==0?L.filter((h,i)=>i%3!=2):L};
+// Toast economy: payout by place, and slices on the road (main-road trails show every 2nd slice; nothing comes back within a race)
+export const PLACE_TOAST=[30,24,19,15,12,9,7,5],CUP_TOAST=[100,65,40,15],TOAST_EVERY=2,SECRET_TOAST=10,ACH_SCALE=.5;
+// Steering setting: Soft / Normal / Sharp
+export const STEER=[.86,1,1.16];
+// Hoverboards against karts. Both share the same quick, fluid feel (TUNE in race.js); boards launch a touch harder and carry a bit more
+// speed sideways, karts are faster in a straight line, sharper on the wheel, better off-road and harder to shove
+export const BOARD={accel:1.03,top:.985,turn:.95,driftTurn:1.075,driftTop:1.05,charge:1.04};

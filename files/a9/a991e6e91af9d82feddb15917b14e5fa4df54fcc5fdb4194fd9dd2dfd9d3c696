@@ -1,0 +1,163 @@
+// Building kit for Lucky Rat Strip: geometry batcher, casino atlas (cards, dice, chips, signs), shared animated materials.
+import {T,tex,speck,R,rr} from '../util.js';
+export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const cc=new Map();
+// colour (hex) times brightness, cached. >1.3 blooms. Never modify the result.
+export const C=(hex,k=1)=>{const id=hex+k;let c=cc.get(id);if(!c)cc.set(id,c=new T.Color(hex).multiplyScalar(k));return c};
+// local frame from position + facing: +z points along `f` (flat), y up, x to the right when looking at the front
+export const frame=(p,f)=>{const z=V(f.x,0,f.z).normalize(),y=V(0,1,0),x=y.clone().cross(z);return new T.Matrix4().makeBasis(x,y,z).setPosition(p)};
+export const sub=(m,x,y,z,ry=0,rx=0,rz=0)=>m.clone().multiply(new T.Matrix4().makeRotationFromEuler(new T.Euler(rx,ry,rz)).setPosition(x,y,z));
+export const time={value:0},cheer={value:1},rich={value:0}; // rich = 1 once the jackpot has hit (lap 2 on)
+export const GOLD='#ffc23a',RED='#b01028',GREEN='#12a05a',CREAM='#fff0d0',DARK='#2a0d14',WOOD='#6a2a16';
+
+/* ---------- batcher: collects quads into one mesh. `fx` is a per-vertex effect number, meaning depends on material ---------- */
+export class Batch{
+ constructor(){this.P=[];this.N=[];this.U=[];this.C=[];this.F=[];this.I=[];this.n=0}
+ // a,b,c,d counter-clockwise seen from the front. uv=[u0,v0,u1,v1]
+ quad(a,b,c,d,col,uv=WHITE,fx=0,colTop=col){
+  const ux=b.x-a.x,uy=b.y-a.y,uz=b.z-a.z,vx=d.x-a.x,vy=d.y-a.y,vz=d.z-a.z;let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;
+  this.P.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z,d.x,d.y,d.z);this.N.push(x,y,z,x,y,z,x,y,z,x,y,z);
+  this.U.push(uv[0],uv[1],uv[2],uv[1],uv[2],uv[3],uv[0],uv[3]);this.C.push(col.r,col.g,col.b,col.r,col.g,col.b,colTop.r,colTop.g,colTop.b,colTop.r,colTop.g,colTop.b);
+  this.F.push(fx,fx,fx,fx);const o=this.n;this.I.push(o,o+1,o+2,o,o+2,o+3);this.n+=4}
+ // rectangle in frame m, centre x,y at depth z, facing +z (flip: facing -z, still reads correctly)
+ face(m,x,y,z,w,h,col,uv,fx,flip){const e=w/2*(flip?-1:1);this.quad(V(x-e,y-h/2,z).applyMatrix4(m),V(x+e,y-h/2,z).applyMatrix4(m),V(x+e,y+h/2,z).applyMatrix4(m),V(x-e,y+h/2,z).applyMatrix4(m),col,uv,fx)}
+ // box in frame m. o.uv(face,w,h) picks atlas cells per face. No underside unless o.bottom
+ box(m,x,y,z,w,h,d,col,fx=0,o={}){const X=w/2,Y=h/2,Z=d/2,p=[];for(let i=0;i<8;i++)p.push(V(x+(i&1?X:-X),y+(i&2?Y:-Y),z+(i&4?Z:-Z)).applyMatrix4(m));
+  const q=(i,j,k,l,f,a,b)=>this.quad(p[i],p[j],p[k],p[l],col,o.uv?o.uv(f,a,b):WHITE,fx);
+  q(4,5,7,6,0,w,h);q(5,1,3,7,1,d,h);q(1,0,2,3,2,w,h);q(0,4,6,2,3,d,h);if(!o.noTop)q(6,7,3,2,4,w,d);if(o.bottom)q(0,1,5,4,5,w,d)}
+ // arbitrary geometry
+ geo(g,m,col,fx=0){g=g.index?g.toNonIndexed():g;const p=g.attributes.position,n=g.attributes.normal,q=new T.Matrix3().getNormalMatrix(m),v=V();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(m);this.P.push(v.x,v.y,v.z);v.fromBufferAttribute(n,i).applyMatrix3(q).normalize();this.N.push(v.x,v.y,v.z);this.U.push(WHITE[0],WHITE[1]);this.C.push(col.r,col.g,col.b);this.F.push(fx);this.I.push(this.n++)}}
+ // beam between two points
+ beam(a,b,r,col,fx=0){const d=b.clone().sub(a),l=d.length(),m=new T.Matrix4().compose(a.clone().add(b).multiplyScalar(.5),new T.Quaternion().setFromUnitVectors(V(0,1,0),d.normalize()),V(1,1,1));this.box(m,0,0,0,r,l,r,col,fx)}
+ // strip of marquee bulbs from a to b, facing `nr`, w wide. fx = chase speed
+ bulbs(a,b,nr,w,col,fx=.8,pitch=.62){const d=b.clone().sub(a),l=d.length(),u=nr.clone().cross(d.normalize()).normalize().multiplyScalar(w/2),o=Math.max(1,Math.round(l/pitch));this.quad(a.clone().sub(u),b.clone().sub(u),b.clone().add(u),a.clone().add(u),col,[0,0,o,1],fx)}
+ // same in frame m, on a face looking along local +z (or -z with flip)
+ bulbF(m,x0,y0,x1,y1,z,w,col,fx=.8,flip=0,pitch=.62){this.bulbs(V(x0,y0,z).applyMatrix4(m),V(x1,y1,z).applyMatrix4(m),V(0,0,flip?-1:1).transformDirection(m),w,col,fx,pitch)}
+ // rectangle outline of bulbs
+ frameB(m,x,y,z,w,h,t,col,fx=.8,flip=0,pitch=.62){const X=w/2,Y=h/2;for(const q of[-1,1]){this.bulbF(m,x-X,y+q*Y,x+X,y+q*Y,z,t,col,fx,flip,pitch);this.bulbF(m,x+q*X,y-Y,x+q*X,y+Y,z,t,col,fx,flip,pitch)}}
+ // flat polygon cap with a round atlas cell on it (chip faces)
+ fan(m,x,y,z,r,n,col,uv=WHITE,fx=0){const cu=(uv[0]+uv[2])/2,cv=(uv[1]+uv[3])/2,ru=(uv[2]-uv[0])/2,rv=(uv[3]-uv[1])/2,o=this.n,up=V(0,1,0).transformDirection(m),put=(p,u,v)=>{p.applyMatrix4(m);this.P.push(p.x,p.y,p.z);this.N.push(up.x,up.y,up.z);this.U.push(u,v);this.C.push(col.r,col.g,col.b);this.F.push(fx);this.n++};
+  put(V(x,y,z),cu,cv);for(let i=0;i<n;i++){const a=i/n*Math.PI*2;put(V(x+Math.sin(a)*r,y,z+Math.cos(a)*r),cu+Math.sin(a)*ru,cv+Math.cos(a)*rv)}for(let i=0;i<n;i++)this.I.push(o,o+1+i,o+1+(i+1)%n)}
+ // upright drum: side uses quarter pieces of a chip-edge cell, top an optional face cell
+ drum(m,x,y,z,r,h,n,col,side=WHITE,top=null,fx=0,r2=r){const w=(side[2]-side[0])/4;for(let i=0;i<n;i++){const a=i/n*Math.PI*2,b=(i+1)/n*Math.PI*2,p=(a,r,y)=>V(x+Math.sin(a)*r,y,z+Math.cos(a)*r).applyMatrix4(m),u=side==WHITE?WHITE:[side[0]+w*(i%4),side[1],side[0]+w*(i%4+1),side[3]];this.quad(p(a,r,y),p(b,r,y),p(b,r2,y+h),p(a,r2,y+h),col,u,fx)}if(top)this.fan(m,x,y+h,z,r2,n,col,top,fx)}
+ // pile of poker chips from the ground up, slightly untidy
+ chips(m,x,z,r,count,uv,k=-1,th=.4,y=0,fx=.18){for(let i=0;i<count;i++){const c=k<0?(i*7+count)%5:k,j=r*.05;this.drum(m,x+Math.sin(i*4.1)*j,y+i*th,z+Math.cos(i*2.7)*j,r,th,12,C('#fff'),uv.side[c],i==count-1?uv.chip[c]:(i%4==3?uv.chip[c]:null),fx)}}
+ mesh(mat){const g=new T.BufferGeometry(),s=(k,a,n)=>g.setAttribute(k,new T.Float32BufferAttribute(a,n));s('position',this.P,3);s('normal',this.N,3);s('uv',this.U,2);s('color',this.C,3);s('fx',this.F,1);g.setIndex(this.I);g.computeBoundingSphere();const m=new T.Mesh(g,mat);m.matrixAutoUpdate=false;return m}
+}
+
+
+export const WHITE=[.0005,.9985,.0015,.9995]; // a white texel in the top-left corner: plain colour
+
+/* ---------- casino atlas: cards, dice, chips, signs, slot cabinets, posters in one 1024 texture ---------- */
+export function casinoAtlas(){
+ const S=1024,uv={card:[],die:[],dieW:[],chip:[],side:[],cab:[],post:[],sg:{}},c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');g.fillStyle='#1c0710';g.fillRect(0,0,S,S);
+ let X=6,Y=0,row=0;
+ const cell=(w,h,fn)=>{if(X+w+2>S){X=0;Y+=row+2;row=0}g.save();g.translate(X,Y);g.beginPath();g.rect(0,0,w,h);g.clip();fn(w,h);g.restore();const r=[(X+.5)/S,1-(Y+h-.5)/S,(X+w-.5)/S,1-(Y+.5)/S];r.w=w;r.h=h;X+=w+2;row=Math.max(row,h);return r};
+ const B=(f,x,y,w,h)=>{g.fillStyle=f;g.fillRect(x|0,y|0,w|0,h|0)},disc=(f,x,y,r)=>{g.fillStyle=f;g.beginPath();g.arc(x,y,r,0,7);g.fill()},poly=(f,...p)=>{g.fillStyle=f;g.beginPath();p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.fill()},txt=(s,x,y,f,k,w)=>{g.fillStyle=k;g.font=`bold ${f}px monospace`;g.textAlign='center';g.fillText(s,x,y,w)};
+ B('#fff',0,0,4,4);
+ // suits: 0 spade 1 heart 2 diamond 3 club, r = half size
+ const suit=(k,x,y,r,f=k==1||k==2?'#d01028':'#1a1020')=>{const q=r*.52;
+  if(k==2)poly(f,[x,y-r],[x+r*.75,y],[x,y+r],[x-r*.75,y]);
+  if(k==1){disc(f,x-q,y-r*.3,q*1.08);disc(f,x+q,y-r*.3,q*1.08);poly(f,[x-r*1.02,y-r*.08],[x+r*1.02,y-r*.08],[x,y+r])}
+  if(k==0){disc(f,x-q,y+r*.2,q*1.05);disc(f,x+q,y+r*.2,q*1.05);poly(f,[x-r*1.02,y+r*.08],[x+r*1.02,y+r*.08],[x,y-r]);poly(f,[x,y],[x+r*.4,y+r],[x-r*.4,y+r])}
+  if(k==3){disc(f,x,y-r*.48,q);disc(f,x-q,y+r*.2,q);disc(f,x+q,y+r*.2,q);poly(f,[x,y-r*.2],[x+r*.4,y+r],[x-r*.4,y+r])}};
+ // rat face, the house mascot. r = head radius
+ const rat=(x,y,r,fur='#9a8a94',hat)=>{for(const q of[-1,1]){disc(fur,x+q*r*.85,y-r*.75,r*.58);disc('#ff9ab0',x+q*r*.85,y-r*.75,r*.36)}disc(fur,x,y,r);poly(fur,[x-r*.7,y+r*.3],[x+r*.7,y+r*.3],[x,y+r*1.35]);disc('#e8dce0',x,y+r*.62,r*.45);disc('#ff6a8a',x,y+r*1.1,r*.2);
+  for(const q of[-1,1]){disc('#fff',x+q*r*.38,y-r*.1,r*.24);disc('#1a1020',x+q*r*.34,y-r*.06,r*.13)}B('#fff',x-r*.16,y+r*.8,r*.32,r*.26);if(hat){B(hat,x-r*.75,y-r*1.12,r*1.5,r*.24);B(hat,x-r*.5,y-r*1.9,r,r*.85);B('#ffc23a',x-r*.5,y-r*1.3,r,r*.2)}};
+ const cheese=(x,y,r)=>{poly('#ffd23e',[x-r,y+r*.1],[x+r,y-r*.5],[x+r,y+r*.1]);B('#f0a020',x-r,y+r*.1,r*2,r*.7);for(const[a,b,d]of[[-.5,.45,.16],[.2,.4,.2],[.7,.5,.13],[.5,-.1,.12]])disc('#b86a10',x+a*r,y+b*r,d*r)};
+ // playing cards 52x74
+ const pip={2:[[0,-1],[0,1]],3:[[0,-1],[0,0],[0,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],7:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1],[0,-.5]],9:[[-1,-1],[1,-1],[-1,-.33],[1,-.33],[-1,.33],[1,.33],[-1,1],[1,1],[0,0]]};
+ [['A',0],['K',1],['Q',2],['J',3],['7',1],['7',2],['9',0],['5',3],['3',2],['A',1],['10',0],['2',3]].forEach(([n,s])=>uv.card.push(cell(52,74,(w,h)=>{B('#fff6e2',0,0,w,h);g.strokeStyle='#c8a860';g.lineWidth=1;g.strokeRect(1.5,1.5,w-3,h-3);const k=s==1||s==2?'#d01028':'#1a1020';
+  txt(n,n=='10'?9:7,13,n=='10'?11:14,k);suit(s,8,20,4);g.save();g.translate(w,h);g.rotate(Math.PI);txt(n,n=='10'?9:7,13,n=='10'?11:14,k);suit(s,8,20,4);g.restore();
+  if(n=='A')suit(s,26,38,17);else if('KQJ'.includes(n)){B(s==1?'#c8142c':s==2?'#12805a':'#2a3a8a',12,16,28,42);for(let i=0;i<6;i++)B('#ffc23a',12+i*5,16,2,42);rat(26,36,8,'#b8a8a0');if(n=='K')poly('#ffc23a',[17,29],[17,20],[21,25],[26,18],[31,25],[35,20],[35,29]);if(n=='Q'){poly('#ffc23a',[18,28],[20,21],[26,25],[32,21],[34,28]);disc('#ff4a6a',26,22,2)}if(n=='J')poly('#c8142c',[17,28],[26,18],[36,24],[35,28])}
+  else (pip[n]||pip[9].concat([[0,-.6]])).forEach(([x,y])=>suit(s,26+x*9,37+y*21,5.5))})));
+ uv.back=cell(52,74,(w,h)=>{B('#fff6e2',0,0,w,h);B('#a80e24',4,4,w-8,h-8);g.strokeStyle='#ffc23a';g.lineWidth=1;for(let i=-80;i<80;i+=8){g.beginPath();g.moveTo(i,4);g.lineTo(i+66,70);g.moveTo(i+66,4);g.lineTo(i,70);g.stroke()}g.fillStyle='#fff6e2';g.fillRect(0,0,4,h);g.fillRect(w-4,0,4,h);disc('#ffc23a',26,37,13);disc('#a80e24',26,37,11);rat(26,36,6,'#ffd98a')});
+ uv.backG=cell(52,74,(w,h)=>{B('#fff6e2',0,0,w,h);B('#0a5a3a',4,4,w-8,h-8);for(let y=0;y<8;y++)for(let x=0;x<5;x++)suit((x+y)%4,10+x*8,10+y*8,3,y%2?'#ffc23a':'#2aa06a');disc('#ffc23a',26,37,13);disc('#0a5a3a',26,37,11);suit(0,26,37,8,'#ffc23a')});
+ // dice faces: crimson and ivory
+ const P6=[[[0,0]],[[-1,-1],[1,1]],[[-1,-1],[0,0],[1,1]],[[-1,-1],[1,-1],[-1,1],[1,1]],[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]];
+ for(const[L,a,b,e]of[[uv.die,'#c01228','#fff6e2','#8a0a1c'],[uv.dieW,'#fff0d6','#c01228','#d8b880']])for(const f of P6)L.push(cell(40,40,(w,h)=>{B(e,0,0,w,h);B(a,2,2,w-4,h-4);for(const[x,y]of f)disc(b,20+x*10,20+y*10,4.6)}));
+ // poker chips: face 48, side strip 96x12 (one chip high)
+ const CH=[['#c8142c','#fff0d0'],['#12a05a','#fff0d0'],['#1a1a22','#ffc23a'],['#f0e0c0','#c8142c'],['#e8a020','#7a1020']];
+ for(const[a,b]of CH){uv.chip.push(cell(48,48,()=>{B(a,0,0,48,48);for(let i=0;i<8;i++){g.save();g.translate(24,24);g.rotate(i*.785);B(b,15,-4,10,8);g.restore()}disc(b,24,24,15);disc(a,24,24,13);disc(b,24,24,10);suit(CH.findIndex(c=>c[0]==a)%4,24,24,6,a)}));uv.side.push(cell(96,12,(w,h)=>{B(a,0,0,w,h);for(let i=0;i<4;i++){B(b,i*24+4,0,8,h);B(a,i*24+7,4,2,4)}B('rgba(0,0,0,.45)',0,h-2,w,2);B('rgba(255,255,255,.25)',0,0,w,1)}))}
+ // little slot machine cabinets 40x64
+ for(let i=0;i<4;i++)uv.cab.push(cell(40,64,(w,h)=>{const a=['#c8142c','#0e7a4a','#7a1ea0','#c87a10'][i];B(a,0,0,w,h);B('#ffc23a',2,2,w-4,13);txt(['777','RAT','WIN','GOLD'][i],w/2,12,11,'#7a0a18');B('#fff6e2',4,20,w-8,17);for(let k=0;k<3;k++){const x=9+k*11,q=(i+k)%4;if(q==0)txt('7',x,33,13,'#d01028');if(q==1)cheese(x,29,4);if(q==2)suit(2,x,28,5);if(q==3)disc('#12a05a',x,28,4);B('#7a5a40',x+5,20,1,17)}B('#2a0d14',4,41,w-8,8);for(let k=0;k<4;k++)B(['#ff4a4a','#ffd23e','#4aff8a','#fff'][k],7+k*7,43,4,4);B('#1c0710',10,53,20,8);B('#ffd23e',14,57,12,3)}));
+ // posters 56x78
+ for(let i=0;i<6;i++)uv.post.push(cell(56,78,(w,h)=>{const[a,b]=[['#c8142c','#ffc23a'],['#0e6a44','#ffe9a8'],['#ffc23a','#8a1020'],['#1c1030','#ffc23a'],['#8a1440','#ffd0a0'],['#104a5a','#ffd23e']][i];B(b,0,0,w,h);B(a,3,3,w-6,h-6);for(let k=0;k<12;k++){g.save();g.translate(28,34);g.rotate(k*.5236);poly(i%2?'rgba(255,255,255,.12)':'rgba(255,220,120,.25)',[0,0],[60,-6],[60,6]);g.restore()}
+  if(i%3==0)rat(28,36,12,'#a89aa0',i?'#c8142c':'#1a1020');if(i%3==1)cheese(28,34,19);if(i%3==2){suit(0,17,28,9,b);suit(1,39,28,9,b);suit(2,17,48,9,b);suit(3,39,48,9,b)}txt(['BIG RAT','BUFFET','POKER','THE DUKE','REVUE','CHEDDAR'][i],28,72,12,b,50);txt(['TONITE','24 HRS','NIGHT','OF RATS','2 SHOWS','DREAMS'][i],28,14,11,b,48)}));
+ // signs. style 0 crimson/gold, 1 gold/crimson, 2 emerald/cream, 3 black/gold, 4 cream/crimson
+ const ST=[['#a80e24','#ffd98a','#ffc23a'],['#ffc23a','#8a0c1c','#8a0c1c'],['#0c6a42','#fff0d0','#ffc23a'],['#1c0710','#ffc23a','#c8142c'],['#d8b070','#8a0c1c','#a80e24']];
+ const sign=(k,t,w,h,st,f)=>uv.sg[k]=cell(w,h,()=>{const[a,b,e]=ST[st];B(a,0,0,w,h);g.strokeStyle=e;g.lineWidth=2;g.strokeRect(3,3,w-6,h-6);g.font=`bold ${f}px monospace`;g.textAlign='center';g.fillStyle='rgba(0,0,0,.35)';g.fillText(t,w/2+2,h/2+f*.35+2,w-14);g.fillStyle=b;g.fillText(t,w/2,h/2+f*.35,w-14)});
+ sign('gp','LUCKY RAT STRIP',340,56,0,38);sign('jack','JACKPOT',200,48,1,40);sign('dice','HIGH ROLLERS',220,40,3,30);sign('revue','RAT PACK REVUE',250,44,2,30);sign('vault','CHEESE VAULT',210,40,3,28);sign('pin','RAT-A-TILT',200,44,1,32);sign('feel','FEELING LUCKY?',230,44,2,28);sign('roul','RATLETTE',170,40,0,32);sign('sky','SKY LOUNGE',170,36,2,27);sign('house','THE HOUSE WINS',240,36,0,28);
+ uv.h=[['CHEESE PALACE',0],['BIG WHEEL',1],['BUFFET',2],['SLOTS',3],['ALL IN',0],['GOUDA TIMES',4],['CRUMBS',1],['KENO',2],['LUCKY 7',3],['THE BRIE',0],['MOTEL',4],['WHISKERS',2]].map(([t,s],i)=>{sign('h'+i,t,t.length*17+24,36,s,26);return uv.sg['h'+i]});
+ uv.v=[['CASINO',0],['CHEESE',1],['HOTEL',2],['POKER',3],['LUCKY',4],['SLOTS',0]].map(([t,s])=>cell(34,t.length*24+14,(w,h)=>{const[a,b,e]=ST[s];B(a,0,0,w,h);g.strokeStyle=e;g.lineWidth=2;g.strokeRect(2,2,w-4,h-4);[...t].forEach((q,j)=>txt(q,w/2,28+j*24,26,b))}));
+ const chev=(a,b)=>cell(48,30,(w,h)=>{B(b,0,0,w,h);for(const x of[7,24])poly(a,[x,4],[x+7,4],[x+16,15],[x+7,26],[x,26],[x+9,15])});
+ uv.chev=chev('#ffd23e','#8a0c1c');uv.chevHot=chev('#8a0c1c','#ffd98a');
+ uv.check=cell(96,16,(w,h)=>{B('#fff6e2',0,0,w,h);for(let y=0;y<2;y++)for(let x=0;x<12;x++)if((x+y)%2)B('#1a0a10',x*8,y*8,8,8)});
+ uv.rat=cell(96,110,(w,h)=>{B('#a80e24',0,0,w,h);rat(48,66,30,'#b0a0a8','#1a1020')});
+ uv.num=[7,21,0,32,11].map((n,i)=>cell(36,36,(w,h)=>{const k=n==0?'#0c6a42':i%2?'#1a1016':'#a80e24';B(k,0,0,w,h);disc('#fff0d0',18,18,16);disc(k,18,18,14);txt(''+n,18,26,22,'#fff0d0')}));
+ uv.cheese=cell(48,48,()=>{B('#ffc832',0,0,48,48);for(const[x,y,r]of[[10,12,6],[32,9,4],[38,30,7],[17,34,5],[26,22,3],[6,44,4],[28,44,4]]){disc('#c87a14',x,y,r);disc('#e8a020',x+1,y+1,r-1.5)}});
+ uv.arrow=cell(32,32,(w,h)=>{B('#ff8a1e',0,0,w,h);poly('#fff6d0',[16,3],[29,17],[21,17],[21,29],[11,29],[11,17],[3,17])});
+ uv.mirror=cell(40,30,(w,h)=>{B('#c0d8e0',0,0,w,h);poly('#e8f8ff',[4,30],[18,0],[26,0],[12,30]);B('#7a3a2a',24,18,5,12);disc('#a89aa0',26,14,5)});
+ uv.brick=cell(48,48,(w,h)=>{B('#a86a10',0,0,w,h);for(let y=0;y<4;y++)for(let x=-1;x<3;x++){const a=x*24+(y%2)*12;B('#ffc83a',a+1,y*12+1,22,10);B('#ffe48a',a+1,y*12+1,22,2);B('#d8921a',a+1,y*12+9,22,2)}});
+ uv.steel=cell(48,48,(w,h)=>{B('#8a90a0',0,0,w,h);B('#a8aebc',0,0,w,2);B('#6a7080',0,h-2,w,2);B('#6a7080',w-2,0,2,h);for(const x of[6,40])for(const y of[6,40]){disc('#5a6070',x,y,3);disc('#c8ced8',x-1,y-1,1.5)}});
+ if(Y+row>S)console.warn('casino atlas overflow',Y+row);
+ const t=new T.CanvasTexture(c);t.magFilter=T.NearestFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=8;t.colorSpace=T.SRGBColorSpace;uv.draw={suit,cheese,rat};return{tex:t,uv}}
+
+// reel strip: seven symbols stacked, wraps vertically
+export const reelTex=()=>tex(64,448,(g,w,h)=>{const B=(f,x,y,a,b)=>{g.fillStyle=f;g.fillRect(x,y,a,b)},disc=(f,x,y,r)=>{g.fillStyle=f;g.beginPath();g.arc(x,y,r,0,7);g.fill()},poly=(f,...p)=>{g.fillStyle=f;g.beginPath();p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.fill()},T_=(s,x,y,f,k)=>{g.fillStyle=k;g.font=`bold ${f}px monospace`;g.textAlign='center';g.fillText(s,x,y)};
+ B('#fff6e2',0,0,w,h);for(let i=0;i<7;i++){const y=i*64;B('#e0c890',0,y,64,2);g.save();g.translate(0,y);
+  if(i==0){T_('7',34,56,62,'#7a0a18');T_('7',32,54,62,'#e01030')}
+  if(i==1){poly('#ffd23e',[6,34],[58,14],[58,34]);B('#f0a020',6,34,52,18);for(const[a,b,r]of[[18,43,5],[36,42,6],[50,46,3],[46,26,4]])disc('#b86a10',a,b,r)}
+  if(i==2){poly('#d01028',[32,8],[54,32],[32,56],[10,32]);poly('#ff5a70',[32,8],[43,32],[32,56],[21,32])}
+  if(i==3){B('#1a1016',6,20,52,24);T_('BAR',32,40,22,'#ffc23a')}
+  if(i==4){disc('#d01028',20,44,11);disc('#d01028',44,44,11);disc('#ff8a9a',16,40,3);disc('#ff8a9a',40,40,3);g.strokeStyle='#12803a';g.lineWidth=4;g.beginPath();g.moveTo(20,34);g.lineTo(34,10);g.lineTo(44,34);g.stroke();B('#12a05a',34,8,16,7)}
+  if(i==5){for(const q of[-1,1]){disc('#8a7a86',32+q*16,18,11);disc('#ff9ab0',32+q*16,18,7)}disc('#8a7a86',32,34,18);disc('#ff6a8a',32,50,5);disc('#1a1020',25,30,3);disc('#1a1020',39,30,3)}
+  if(i==6){poly('#e8a020',[32,8],[50,44],[14,44]);disc('#ffc23a',32,26,14);B('#ffc23a',16,38,32,8);disc('#b86a10',32,50,5)}
+  g.restore()}});
+// roulette ring: 38 pockets round
+export const ringTex=()=>tex(1216,48,(g,w,h)=>{const N=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,37,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];N.forEach((n,i)=>{g.fillStyle=n==0?'#0c9a52':i%2?'#c8142c':'#17101a';g.fillRect(i*32,0,32,h);g.fillStyle='#ffc23a';g.fillRect(i*32,0,2,h);g.fillStyle='#fff6e2';g.font='bold 22px monospace';g.textAlign='center';g.fillText(n,i*32+17,30)});g.fillStyle='#ffc23a';g.fillRect(0,0,w,3);g.fillRect(0,h-3,w,3)});
+
+/* ---------- lit hotel windows: 4 facade styles side by side, 8 windows wide each ---------- */
+const STY=4;
+function windows(){const W=STY*64,H=256,base=['#3a1a20','#12302a','#3a2a1a','#241630'],lit=[['#ffcf70','#ffa040'],['#ffe9a8','#8affc0'],['#ffc23a','#ff7a4a'],['#ffe0a0','#ff8ab0']],cells=[];for(let i=0;i<32*STY*8;i++)cells.push(R()<[.5,.42,.6,.45][(i%(STY*8))/8|0]?rr(.4,1):0);
+ const mk=em=>tex(W,H,g=>{for(let s=0;s<STY;s++){g.fillStyle=em?'#000':base[s];g.fillRect(s*64,0,64,H);if(!em){g.fillStyle='rgba(255,200,120,.16)';if(s%2)for(let y=0;y<32;y++)g.fillRect(s*64,y*8,64,1);else for(let x=0;x<8;x++)g.fillRect(s*64+x*8,0,1,H)}}
+  cells.forEach((p,i)=>{const x=i%(STY*8),y=i/(STY*8)|0,s=x/8|0,[w,h,ox,oy]=[[4,5,2,2],[6,4,1,2],[3,6,2,1],[5,5,2,2]][s];g.globalAlpha=em&&p?p:1;g.fillStyle=p?lit[s][(x*3+y*5)%7<5?0:1]:em?'#000':'#1a1018';g.fillRect(x*8+ox,y*8+oy,w,h);g.globalAlpha=1})});return[mk(0),mk(1)]}
+export const winUV=(s,w,h,o=0)=>{const n=Math.min(8,Math.max(2,Math.round(w/1.9))),e=.001;return[s/STY+e,o/32,(s+n/8)/STY-e,(o+Math.round(h/1.9))/32]};
+
+/* ---------- materials (one each, shared by every chunk) ---------- */
+const FX=`uniform float time,rich;varying float vFx;
+float fxk(float f){if(f<1.)return 1.;                                          // steady
+ if(f<2.)return .15+.85*smoothstep(.45,.55,fract(time*.75+f));                 // slow blink
+ if(f<3.){float p=fract(f-time*1.1);return .45+1.1*p*p*p;}                      // chase: phase in the fraction
+ if(f<4.)return .92+.2*sin(time*2.2+f*6.283);                                   // breathe
+ return mix(.04,.7+.6*step(.5,fract(time*3.+f)),rich);}                        // only lit after the jackpot
+`;
+const withFx=(m,key,body)=>{m.vertexColors=true;m.onBeforeCompile=s=>{s.uniforms.time=time;s.uniforms.rich=rich;s.vertexShader='attribute float fx;varying float vFx;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFx=fx;');s.fragmentShader=FX+body(s.fragmentShader)};m.customProgramCacheKey=()=>'casino'+key;return m};
+export function materials(){
+ const atlas=casinoAtlas(),[wm,we]=windows(),M={uv:atlas.uv,tex:atlas.tex};
+ // unlit signs and tubes, colour >1.3 blooms. fx: see fxk
+ M.neon=withFx(new T.MeshBasicMaterial({map:atlas.tex}),'neon',f=>f.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=fxk(vFx);'));
+ // everything solid: fx = how much it glows by itself (0..1)
+ M.solid=withFx(new T.MeshStandardMaterial({map:atlas.tex,roughness:.55,flatShading:true}),'solid',f=>f.replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=diffuseColor.rgb*vFx*.75;'));
+ // polished gold and chrome: cheap fake reflection of a warm hall, so it reads as metal without an env map
+ M.gold=withFx(new T.MeshStandardMaterial({roughness:.35,metalness:.35,flatShading:true}),'gold',f=>f.replace('#include <emissivemap_fragment>',`{vec3 r=reflect(-normalize(vViewPosition),normal);float b=smoothstep(-.25,.75,r.y+.25*sin(r.x*9.));totalEmissiveRadiance+=diffuseColor.rgb*(.1+vFx+.55*b*b);}`));
+ // marquee bulbs. uv.x counts bulbs along the strip, uv.y runs across; fx = speed (0 steady), colour = bulb colour
+ M.bulb=new T.MeshBasicMaterial({vertexColors:true});M.bulb.defines={USE_UV:''};
+ M.bulb.onBeforeCompile=s=>{s.uniforms.time=time;s.vertexShader='attribute float fx;varying float vFx;varying vec2 vB;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFx=fx;vB=uv;');
+  s.fragmentShader='uniform float time;varying float vFx;varying vec2 vB;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+  {vec2 q=vec2(fract(vB.x)-.5,vB.y-.5);float d=length(q),w=clamp(fwidth(vB.x)*1.6,0.,1.),n=floor(vB.x);float on=vFx==0.?1.:.22+.95*step(.5,fract(n*.25-time*vFx));on=mix(on,.75,smoothstep(.5,1.,w));
+  float m=mix(smoothstep(.42,.3,d),.38,smoothstep(.35,.9,w));diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.2,.07,.05),diffuseColor.rgb*on+vec3(.6)*on*smoothstep(.2,.05,d)*(1.-w),m);}`)};M.bulb.customProgramCacheKey=()=>'casinobulb';
+ M.tower=new T.MeshStandardMaterial({map:wm,emissiveMap:we,emissive:'#fff',emissiveIntensity:1.1,roughness:.6,vertexColors:true});
+ M.far=new T.MeshStandardMaterial({map:wm,emissiveMap:we,emissive:'#fff',emissiveIntensity:.8,roughness:1,vertexColors:true,fog:false});
+ // soft light pools and beams: additive, fade out with distance instead of turning fog coloured
+ const halo=tex(32,32,(g)=>{const d=g.createRadialGradient(16,16,0,16,16,16);d.addColorStop(0,'#fff');d.addColorStop(.45,'#777');d.addColorStop(1,'#000');g.fillStyle=d;g.fillRect(0,0,32,32)});halo.magFilter=T.LinearFilter;
+ M.halo=new T.MeshBasicMaterial({map:halo,vertexColors:true,transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide});M.halo.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <fog_fragment>','#ifdef USE_FOG\ngl_FragColor.rgb*=exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);\n#endif')};M.halo.customProgramCacheKey=()=>'casinohalo';
+ // floors: plain-coloured textures, tinted per vertex
+ const floor=(t,r,o={})=>new T.MeshStandardMaterial({map:t,roughness:r,vertexColors:true,...o});
+ M.asphalt=floor(tex(64,64,speck('#b8b0b4',['#c8c0c4','#a8a0a4','#98949a','#d4ccd0'],1500)),.85);
+ M.felt=floor(tex(64,64,speck('#d0d0d0',['#dcdcdc','#c4c4c4','#cacaca'],2200)),.95);
+ M.marble=floor(tex(64,64,(g,w,h)=>{speck('#e4e0dc',['#ece8e4','#dcd6d2'],700)(g,w,h);g.strokeStyle='rgba(120,80,60,.25)';for(let i=0;i<5;i++){g.beginPath();let x=R()*64,y=0;g.moveTo(x,y);while(y<64){x+=rr(-7,7);y+=8;g.lineTo(x,y)}g.stroke()}g.fillStyle='rgba(60,30,20,.28)';g.fillRect(0,0,w,h/2);g.fillStyle='#8a6a40';g.fillRect(0,0,w,1);g.fillRect(0,32,w,1);g.fillRect(0,0,1,h);g.fillRect(32,0,1,h)}),.8);
+ // the loud casino carpet
+ M.carpet=floor(tex(64,64,(g,w,h)=>{speck('#8a1024',['#94142a','#7c0e20'],900)(g,w,h);const d=(x,y,r,c)=>{for(const a of[-64,0,64])for(const b of[-64,0,64]){g.fillStyle=c;g.beginPath();g.arc(x+a,y+b,r,0,7);g.fill()}};for(const[x,y]of[[16,16],[48,48]]){d(x,y,13,'#d8962a');d(x,y,11,'#5a0a1a');d(x,y,8,'#0e6a48');d(x,y,4,'#f0b840')}for(const[x,y]of[[48,16],[16,48]]){for(let i=0;i<8;i++)d(x+Math.cos(i*.785)*9,y+Math.sin(i*.785)*9,2.4,'#d8962a');d(x,y,4,'#c83a4a');d(x,y,2,'#ffe0a0')}}),.95);
+ M.sand=floor(tex(64,64,speck('#c8a078',['#d0a880','#bc946c','#c49c70'],1600)),1);
+ return M}

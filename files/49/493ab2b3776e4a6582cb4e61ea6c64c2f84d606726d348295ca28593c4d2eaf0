@@ -1,0 +1,31 @@
+// Bedtime Speedway hazards. Core moves and scales `obj`; update() poses what is inside it.
+import {tube} from '../shapes.js';import {T,add,box,cyl,sph,std} from '../util.js';
+import * as K from './toys_kit.js';
+const {C,G,S}=K;
+export const HAZARDS=[
+ {id:'robo1',kind:'slide',s:184,lat:-7,to:2,period:6.4,r:1.2,hit:'bump'},
+ {id:'paint1',kind:'zone',s:312,lat:4.2,len:13,hw:2.5,hit:'slip'},
+ {id:'top1',kind:'slide',s:532,lat:-6,to:2,period:5,r:1.2,hit:'spin'},
+ {id:'yoyo1',kind:'slide',s:812,lat:-12.5,to:-3.6,period:4.2,r:1.3,hit:'spin'},
+ {id:'ball1',kind:'slide',s:997,lat:-6,to:3,period:5.2,r:1.4,hit:'bump'},
+ {id:'top3',kind:'slide',s:1215,lat:-8,to:6,period:5.4,r:1.2,hit:'spin'},
+ {id:'marb1',kind:'roll',s:1650,lat:3,len:56,speed:8,gap:3,sway:2,r:1.4,hit:'spin'},
+ {id:'robo3',kind:'slide',s:1830,lat:-7,to:7,period:6.4,r:1.2,hit:'bump'},
+ {id:'robo2',kind:'slide',s:334,lat:-8,to:-1,period:5.6,r:1.2,hit:'bump',from:2},
+ {id:'top2',kind:'slide',s:1054,lat:6,to:-2,period:4.8,r:1.2,hit:'spin',from:2},
+ {id:'marb2',kind:'roll',s:722,lat:-3,len:60,speed:8,gap:3,sway:2.5,phase:.4,r:1.4,hit:'spin',from:3},
+ {id:'paint2',kind:'zone',s:1910,lat:4.2,len:13,hw:2.4,hit:'slip',from:3}];
+// soft glowing ring on the ground so the thing stays readable in the dark
+const ring=(o,r,c)=>add(o,new T.RingGeometry(r*.8,r,22).rotateX(-Math.PI/2),G(c,1.5),0,.07,0);
+export function makeHazard(h){const o=new T.Group(),id=h.id.replace(/\d+$/,'');
+ if(id=='robo'){const m=new T.Group(),b=K.robot(m,h.id=='robo1'?'#4ac0d0':'#f07ab0',h.id=='robo1'?'#ffb03e':'#7fd070');m.scale.setScalar(1.15);o.add(m);ring(o,1.7,'#ffb03e');let y=0;
+  return{obj:o,update(h,dt,t){const want=-Math.max(-1,Math.min(1,h.vel*.6))*Math.PI/2;y+=(want-y)*Math.min(1,dt*6);m.rotation.y=y;m.rotation.z=Math.sin(t*7)*.09;b.legs.forEach((l,i)=>{l.position.z=Math.sin(t*7+i*Math.PI)*.3;l.position.y=Math.max(0,Math.cos(t*7+i*Math.PI))*.22});b.key.rotation.z=t*3}}}
+ if(id=='top'){const m=new T.Group();o.add(m);const g=new T.Group();m.add(g);add(g,new T.ConeGeometry(1.35,1.5,12),C('#e8566e'),0,.85,0,Math.PI);add(g,cyl(1.35,1.35,.3,12),G('#ffe04a',1.4),0,1.7,0);add(g,cyl(.75,1.3,.5,12),C('#4aa8d8'),0,2.1,0);add(g,cyl(.14,.14,1.1,6),C('#fff2d0'),0,2.8,0);add(g,sph(.28,7,5),G('#ff7ab0',1.6),0,3.4,0);for(let i=0;i<4;i++)add(g,box(.3,.34,.2),C('#fff2d0'),Math.sin(i*1.57)*1.33,1.7,Math.cos(i*1.57)*1.33,0,i*1.57);ring(o,1.7,'#ff7ab0');
+  return{obj:o,update(h,dt,t){g.rotation.y=t*13;m.rotation.x=Math.sin(t*3.1)*.14;m.rotation.z=Math.cos(t*3.1)*.14}}}
+ if(id=='yoyo'){const m=new T.Group();o.add(m);for(const z of[-.38,.38]){add(m,cyl(1.35,1.2,.5,14),C('#e8566e'),0,0,z,Math.PI/2*Math.sign(z));add(m,cyl(.8,.8,.56,12),G('#ffe04a',1.3),0,0,z,Math.PI/2)}const st=add(o,cyl(.07,.07,1,5),G('#f4f0ff',1),0,0,0);ring(o,1.6,'#ff5a6a');
+  // hangs from the arm at lat -8, 23 m up
+  return{obj:o,update(h,dt,t){const y=1.7+Math.abs(Math.sin(t*2))*.5,dx=-8-h.L,dy=23-y,l=Math.hypot(dx,dy);m.position.y=y;m.rotation.z=t*6;st.position.set(dx/2,y+dy/2,0);st.scale.set(1,l,1);st.rotation.z=-Math.atan2(dx,dy)}}}
+ if(id=='ball'){const m=new T.Group();o.add(m);for(let i=0;i<6;i++)add(m,new T.SphereGeometry(1.5,3,10,i*Math.PI/3,Math.PI/3),S(['#e8566e','#fff2d0','#4aa8d8','#ffd24a','#6fc06a','#fff2d0'][i]));ring(o,1.6,'#ffd24a');
+  return{obj:o,update(h,dt,t){const b=Math.abs(Math.sin(t*3));m.position.y=1.45+b*1.1;m.scale.set(1+.12*(1-b),1-.16*(1-b),1+.12*(1-b));m.rotation.x=t*2;m.rotation.z=t}}}
+ if(id=='marb'){const c=h.id=='marb1'?'#3fc0ff':'#ff7ab0',m=new T.Group();o.add(m);const V=(k,q)=>[0,1,2,3,4,5,6,7,8].map(i=>{const u=i/8*2-1,r=Math.sqrt(1-u*u)*.98*q,w=u*2.2+k*Math.PI*2/3;return[Math.cos(w)*r,u*1.36,Math.sin(w)*r]});for(let k=0;k<3;k++){add(m,tube(V(k,1),[.04,.34,.5,.34,.04],26,8,{flat:.3}),std(['#ffffff',c,'#ffe25a'][k],{flatShading:false,roughness:.2,emissive:['#ffffff',c,'#ffe25a'][k],emissiveIntensity:.35}));add(m,tube(V(k+.5,.55),[.03,.16,.03],20,6),std('#ffffff',{flatShading:false,emissive:'#ffffff',emissiveIntensity:.4}))}const gl=add(m,sph(1.5,28,20),std(c,{flatShading:false,roughness:.03,transparent:true,opacity:.36,emissive:c,emissiveIntensity:.3,depthWrite:false}));gl.renderOrder=2;m.position.y=1.5;return{obj:o,update(h){m.rotation.x=-h.S/1.5;m.scale.setScalar(Math.max(.01,h.k))}}}
+ return{obj:o}}                                                    // paint puddles are drawn on the road by toys.js

@@ -1,0 +1,38 @@
+// SUNDIAL SANDS course, rebuilt: round the outside of the great pyramid, off its shoulder, through the tomb. Start line at z=0 heading
+// north (-z). The road passes over itself, so lookups by place need a height. Pure numbers: the race server reads this too.
+import {lay} from './mapkit.js';
+export const GREAT=[420,-138],RING=78;                                  // the great pyramid and how far the ramp runs from its middle
+const [gx,gz]=GREAT,R=RING;
+export const CORNERS=[[0,-170,36],[110,-170,34],[110,-330,40],
+ // out past the great pyramid, back at it head on: up the grand stair, through the open level near the top, down the sand slide
+ [290,-330,46],[352,-394,46],[500,-394,46],[566,-330,46],[612,-272,46],[612,gz,44],
+ // the bazaar
+ [150,gz,40],[150,-30,38],[290,-30,38],[290,90,34],[360,90,34],[360,240,44],
+ // through the tomb, the ruins and the aqueduct
+ [-200,240,44],[-200,110,40],[0,110,36]];
+export const START=[0,0],TOP=47;
+const flat=[];{let q=lay(CORNERS,START,[[0,0],[9999,0]]),s=0;q.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-q[i-1][0],p[2]-q[i-1][2]);flat.push([p[0],p[2],s])})}
+export const sAt=(x,z,s0=0)=>{let b=1e9,r=0;for(const q of flat)if(q[2]>=s0){const d=Math.hypot(q[0]-x,q[1]-z);if(d<b){b=d;r=q[2]}}return r};
+const S={oasis:sAt(110,-200),climb:sAt(566,gz)};S.up1=sAt(464,gz,S.climb);S.leap=sAt(388,gz,S.up1);S.land=sAt(330,gz,S.leap);S.slide=sAt(214,gz,S.land);S.bazaar=sAt(150,-90,S.land);S.hills=sAt(290,20,S.bazaar);S.tomb=sAt(236,240,S.hills);S.out=sAt(64,240,S.tomb);S.aq0=sAt(-120,240,S.out);S.aq1=sAt(-100,110,S.aq0);S.home=sAt(-60,110,S.aq0);
+export const MARKS=S;
+/** old distances behind the pyramid, from before it was rebuilt */
+export const SH=s=>s<640?s:s-(1592-S.bazaar);
+const HEIGHT=[[0,0],[S.oasis,0],[S.climb,0],[S.up1,TOP],[S.leap,TOP],[S.land,31],[S.land+8,30],[S.slide,1],[S.bazaar,0],[S.hills-60,0],[S.hills,7],[S.hills+60,1],[S.hills+130,6],[S.tomb-60,0],[S.tomb+10,0],[(S.tomb+S.out)/2-25,-8],[(S.tomb+S.out)/2+25,-8],[S.out-10,0],[S.out+40,0],[S.aq0,9],[S.aq1-40,12],[S.home+20,0],[9999,0]];
+export const POINTS=lay(CORNERS,START,HEIGHT);
+export const HOLES=[[S.leap,S.land]];
+export const WIDTHS=[[0,12.5],[100,11],[S.oasis,10],[S.climb-60,10.5],[S.climb,12],[S.leap-40,11.5],[S.leap,12.5],[S.land,13],[S.bazaar,11],[S.hills-60,10],[S.tomb-40,10.5],[S.tomb,9.6],[S.out,9.6],[S.aq0,10],[S.home,11],[S.home+80,12.4]];
+export const EDGES=[{from:S.aq0+30,to:S.aq0+110,side:-1}];
+export const AVENUE=1,DUNES=2,VAULT=3;
+const flatP=a=>a.map(([x,z])=>[x,0,z]),FL={low:-2.6,high:1.7,wait:4,rise:19,fall:7};
+export const BRANCHES=[
+ // the sphinx avenue: under the sand until the first storm blows it clear
+ {id:'avenue',name:'The Buried Avenue',hidden:false,lure:.5,width:7,wall:9,shut:[1],grace:5,flood:FL,
+  points:flatP([[0,-95],[0,-125],[1,-158],[8,-202],[28,-244],[54,-281],[92,-311],[138,-327],[178,-330],[206,-330]])},
+ // the winding road over the dunes: the same storm swallows it, the last one gives it back
+ {id:'dunes',name:'The Dune Road',hidden:false,lure:.5,width:7,wall:9,shut:[2],grace:5,flood:FL,
+  points:flatP([[150,-112],[150,-86],[149,-56],[140,-24],[131,6],[130,38],[150,62],[182,72],[212,72],[240,86],[252,114],[268,142],[290,158],[318,166],[344,184],[358,208],[360,234]])},
+ // Hidden route: the sealed vault, a long sweep that cuts off the western end. It opens on lap 2
+ {id:'vault',name:"The Scarab's Vault",points:flatP([[-20,240],[-52,240],[-88,233],[-120,213],[-131,180],[-118,146],[-92,123],[-62,112],[-32,110]]),width:4.6,wall:5.8,from:2}];
+// branch heights run from the road they leave to the road they rejoin, level with it while they lie side by side
+{const near=(x,z,lo,hi)=>{let b=1e9,y=0;POINTS.forEach((q,i)=>{const s=flat[i][2];if(s<lo||s>hi)return;const d=Math.hypot(q[0]-x,q[2]-z);if(d<b){b=d;y=q[1]}});return[b,y]};
+ const LO=[0,S.slide,S.out],HI=[S.climb,S.tomb,9999];BRANCHES.forEach((B,k)=>{const P=B.points,n=P.length-1,d=P.map(p=>near(p[0],p[2],LO[k],HI[k]));let i0=0,i1=n;while(d[i0+1][0]<19)i0++;while(d[i1-1][0]<19)i1--;P.forEach((p,i)=>p[1]=i<=i0||i>=i1?d[i][1]:d[i0][1]+(d[i1][1]-d[i0][1])*(i-i0)/(i1-i0))})}

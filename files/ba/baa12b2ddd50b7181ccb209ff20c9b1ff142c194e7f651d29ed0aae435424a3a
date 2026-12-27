@@ -1,0 +1,38 @@
+AUDIO CREDITS
+
+Music (Paddock Lounge, Salt Lane Shuffle, Sodium Lights, Rope Team Reel, Podium Parade) and sound effects:
+composed and rendered for this game by audio_build/*.py from the recorded samples below.
+
+New arrangements of public domain tunes, made for this game:
+  Henhouse Havoc: Old MacDonald Had a Farm (traditional)      Barnacle Bay: Drunken Sailor (traditional)
+  Dust Devil Express: William Tell overture (Rossini, 1829)
+  Backyard Jungle: Spring (Vivaldi, 1725)
+  Bubble Reef: Swan Lake (Tchaikovsky, 1876)                  Magma Works: In the Hall of the Mountain King (Grieg, 1875)
+
+ATTRIBUTION REQUIRED - keep these lines wherever the game shows its credits:
+  Rhodes piano: samples from jRhodes3d by Jeffrey Learman, CC BY 4.0
+      https://github.com/sfzinstruments/jlearman.jRhodes3d   https://creativecommons.org/licenses/by/4.0
+  Slap bass, bright piano, upright bass, organs, clavinet, accordion, steel-string guitar, banjo, celesta, music box, harmonica, pizzicato strings: FluidR3 GM soundfont by Frank Wen, note files from
+      https://github.com/gleitz/midi-js-soundfonts (its readme states CC BY 3.0 for the FluidR3 samples; repository code MIT,
+      Copyright (C) 2012 Benjamin Gleitzman)   https://creativecommons.org/licenses/by/3.0/us/
+  All samples were edited, pitched, layered and mixed.
+
+PUBLIC DOMAIN / CC0 (no attribution needed, thanks anyway):
+  Drum kit and hand percussion: Virtuosity Drums, Versilian Studios + Karoryfer Samples   https://github.com/sfzinstruments/virtuosity_drums
+  Trumpet, trombones, tuba, violins, violas, celli, solo violin, foley: VSCO 2 Community Edition, Versilian Studios   https://github.com/sgossner/VSCO-2-CE
+  Tenor sax, glockenspiel, marimba, claps, timpani, ocarina, bells, flexatone, etc: VCSL, Versilian Studios   https://github.com/sgossner/VCSL
+  Electric bass: Black And Blue Basses, Karoryfer   https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
+  Hollow-body electric guitar: Black And Green Guitars, Karoryfer   https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
+  Archtop guitar: Shinyguitar, Karoryfer   https://github.com/sfzinstruments/karoryfer.shinyguitar
+  Baritone sax: Bear Sax, Karoryfer   https://github.com/sfzinstruments/karoryfer.bear-sax
+  Steel drum: jlearman.SteelDrum (Unlicense)   https://github.com/sfzinstruments/jlearman.SteelDrum
+
+MODELLED (no recording): engine tone, tyre squeal, wind, air whooshes, crowd voices, vocal layer of the racer chirps.
+
+ADDED LATER (same sample sources as above, no new libraries):
+  Music: Past Bedtime, original song for Bedtime Speedway (audio_build/toys.py)
+  Music: Sugar High, original song for Sugar Rush Works (audio_build/candy.py)
+  Music: Tar Pit Stomp, Blue Plate Boogie, Sneaky Hollow, High Roller Hop, Cloud Runner, Moon Buggy Funk (audio_build/band.py + one file each)
+  Shop, casino, item, racer and rat-staff effects: audio_build/sfx2.py (voices are modelled, no recording)
+
+Studio card lettering: Inter by Rasmus Andersson and The Inter Project Authors, SIL Open Font License 1.1   https://github.com/rsms/inter

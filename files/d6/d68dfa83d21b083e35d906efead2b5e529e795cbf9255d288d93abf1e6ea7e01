@@ -1,0 +1,39 @@
+// PINBALL WIZARDRY course: corners (x, z, radius); start line at z=0 heading north (-z) up the plunger lane. The way round is the way a ball goes:
+// plunger, top arch, left orbit, ramp, bumpers, targets, flippers, out through the drain and back to the plunger. Pure numbers only: the race server reads this too.
+import {lay} from './mapkit.js';
+export const CORNERS=[[0,-312,88],[-400,-312,88],[-400,-48,46],[-72,-48,44],[-72,-224,44],[-200,-224,44],[-200,72,44],[-384,72,44],[-384,250,50],[-264,330,50],[-88,208,40],[-88,376,40],[0,376,40]];
+export const START=[0,0],GLASS=50,FLIP={L:[-352,266,-272,322],R:[-256,322,-150,248]};
+const flat=[];{let q=lay(CORNERS,START,[[0,0],[9999,0]]),s=0;q.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-q[i-1][0],p[2]-q[i-1][2]);flat.push([p[0],p[2],s])})}
+export const sAt=(x,z,s0=0)=>{let b=1e9,r=0;for(const q of flat)if(q[2]>=s0){const d=Math.hypot(q[0]-x,q[1]-z);if(d<b-.01){b=d;r=q[2]}}return r};
+const M={arch:sAt(-26,-286),top:sAt(-130,-312),top2:sAt(-300,-312),orbit:sAt(-400,-220),orbit2:sAt(-400,-90),ramp:sAt(-350,-48),over:sAt(-200,-48),ramp2:sAt(-110,-48),east:sAt(-72,-140),turn:sAt(-136,-224),bump:sAt(-200,-170),bump2:sAt(-200,-60),fire:sAt(-200,24),drops:sAt(-250,72),drops2:sAt(-335,72),west:sAt(-384,120),lane:sAt(-384,220),flipL:sAt(-324,290),drain:sAt(-262,320),flipR:sAt(-200,286),sling:sAt(-120,232),south:sAt(-88,300),trough:sAt(-44,376),home:sAt(0,330),lane2:sAt(0,180)};
+export const MARKS=M;
+const HEIGHT=[[0,0],[M.ramp-14,0],[M.ramp+10,1.6],[M.over-40,13],[M.over-10,14.4],[M.over+16,14.6],[M.ramp2,13.6],[M.east-20,9],[M.turn-20,3.4],[M.turn+30,.8],[M.bump-10,0],[9999,0]];
+export const POINTS=lay(CORNERS,START,HEIGHT);
+export const WIDTHS=[[0,12.5],[M.arch,12],[M.top,11.5],[M.top2,11],[M.orbit,11],[M.orbit2,10.5],[M.ramp,10],[M.ramp2,10],[M.turn,10.5],[M.bump,12.5],[M.bump2,12.5],[M.fire,11],[M.drops,10.5],[M.west,10.5],[M.lane,11],[M.flipL,11.5],[M.drain,12],[M.flipR,11.5],[M.sling,11],[M.south,10.5],[M.trough,11],[M.home,12.5]];
+export const EDGES=[];
+export const WIRE=1,OUT=2,SUB=3,SHOT=4;
+const yAt=(x,z)=>{let b=1e9,y=0;for(const q of POINTS){const d=(q[0]-x)**2+(q[2]-z)**2;if(d<b){b=d;y=q[1]}}return y},E=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)},lp=(a,b,u)=>a+(b-a)*u;
+const cum=P=>{let l=0;return P.map((p,i)=>i?l+=Math.hypot(p[0]-P[i-1][0],p.at(-1)-P[i-1].at(-1)):0)};
+/** ---- multiball: up the wire ramp, once round, down onto the big ramp */
+export const LOOP=[-307.6,-185,46];const wr=[[-150,-312],[-168,-311.4],[-186,-308],[-203,-301],[-219,-290],[-233,-276],[-244,-260],[-252,-243],[-258,-224],[-261.4,-204]];
+{const[X,Z,r]=LOOP,n=30;for(let i=0;i<=n;i++){const a=i/n*Math.PI*2;wr.push([X+Math.cos(a)*r,Z+Math.sin(a)*r])}wr.push([-261.6,-166],[-261,-147],[-259.4,-128],[-256.6,-110],[-252,-93],[-245,-78],[-235,-65],[-222,-55],[-206,-49.6],[-190,-48])}
+const wc=cum(wr),wi=wc[10],wo=wc[40],wl=wc.at(-1);export const WR={in:wi,out:wo,len:wl};
+const wire=wr.map(([x,z],i)=>{const s=wc[i];return[x,s<wi+20?16*E((s-66)/(wi-46)):s<wo?16+13.5*(s-wi-20)/(wo-wi-20):lp(29.5,yAt(-190,-48),E((s-wo)/(wl-wo-14))),z]});
+/** ---- always: past the end of the flippers and under the apron */
+const ot=[[-384,196],[-384,214],[-384.4,234],[-385,254],[-385,274],[-385,294],[-384,314],[-380,334],[-371,351],[-357,364],[-340,372],[-320,375.6],[-300,376]];for(let x=-280;x<-60;x+=20)ot.push([x,376]);ot.push([-46,376]);
+/** ---- hidden: down the scoop and through the works under the playfield */
+const sb=[[-202,-58],[-204,-44],[-210,-29],[-221,-14],[-235,0],[-250,14],[-263,30],[-274,48],[-284,68],[-294,88],[-306,106],[-322,121],[-340,133],[-357,145],[-371,159],[-380,175],[-383.6,192]],sc=cum(sb),sl=sc.at(-1);
+export const DEEP=-13.5;const sub=sb.map(([x,z],i)=>[x,DEEP*E((sc[i]-34)/72)*E((sl-26-sc[i])/76),z]);
+/** ---- last lap: the kicker fires you out through the glass, along the top of the machine, and back in over the plunger lane */
+const G=GLASS+.4,IN=[-200,88],DZ=262,sh=[[-200,8],[-200,24],[-200,40],[-200,56],[-200,72],[-200,86]].map(([x,z])=>[x,.1,z]);
+for(let z=98;z<=158;z+=12)sh.push([-200,G*E((z-102)/54)**1.3,z]);for(const[x,z]of[[-200,172],[-200,186],[-200,204],[-200,224],[-200,244],[-201,264],[-205,284],[-214,303],[-229,319],[-249,330],[-272,336],[-296,341],[-318,350],[-334,364],[-342,382],[-340,401],[-329,418],[-311,429],[-290,433],[-268,434]])sh.push([x,G,z]);for(let x=-248;x<-40;x+=20)sh.push([x,G,434]);
+for(const[x,z]of[[-34,432],[-18,424],[-7,411],[-1.4,394],[0,375],[0,356],[0,336],[0,316],[0,296],[0,278],[0,DZ]])sh.push([x,G,z]);const nTop=sh.length-1;for(const d of[7,14,21,28])sh.push([0,G*(1-(d/29)**1.6)+.1,DZ-d]);for(let z=DZ-42;z>=DZ-150;z-=14)sh.push([0,.02,z]);
+{const l=P=>{let s=0;return P.map((p,i)=>i?s+=Math.hypot(...p.map((v,k)=>v-P[i-1][k])):0)},c=l(sh),f=q=>c[sh.findIndex(q)];sh.c=c;sh.k={in:f(p=>p[2]>=86),land:f(p=>p[2]>=158),out:c[nTop],down:c[nTop+5]+2,len:c.at(-1),lock:f(p=>p[2]>=430)}}
+export const AIR=sh.k,SHP=sh,OUTZ=DZ;
+/** last lap: the leader passing these metres tilts the machine */
+export const CUES=[M.ramp2+8];
+export const BRANCHES=[
+ {id:'wire',name:'The Wire Ramp',hidden:false,lure:.55,width:7.4,wall:8.6,shut:[1],stack:true,flood:{pace:true,fall:5,low:-999,high:-999,wait:0,rise:1},points:wire},
+ {id:'out',name:'The Outlane',hidden:false,lure:.5,width:7.6,wall:9.2,points:ot.map(([x,z])=>[x,0,z])},
+ {id:'sub',name:'The Ball Subway',points:sub,width:4.8,wall:6,from:2,stack:true},
+ {id:'shot',name:'Through the Glass',hidden:false,lure:.6,width:8.6,wall:10,stack:true,shut:[1,2],flood:{pace:true,cue:0,fall:9.6,low:-999,high:-999,wait:0,rise:1},points:sh.map(p=>[...p]),holes:[{from:AIR.in,to:AIR.land},{from:AIR.out,to:AIR.down}],edges:[{from:AIR.out-7,to:AIR.out,side:1},{from:AIR.out-7,to:AIR.out,side:-1}]}];

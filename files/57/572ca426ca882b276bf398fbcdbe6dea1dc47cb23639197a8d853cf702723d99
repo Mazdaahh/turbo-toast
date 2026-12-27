@@ -1,0 +1,137 @@
+// PINCH: has been on this beach since before the beach. Hates sand. A wide flat shell, two huge claws and eyebrows you can hear.
+import {T} from '../util.js';
+import {M,hull,lathe,tube,blob,torus,cyl,cone,bev,ext,box} from './sculpt.js';
+import {px,oval,curve,ring,line,num,eye,FACE} from './paint.js';
+import {both,mix,wheels,steering,arms,light,lamp} from './kit.js';
+import {Spring,ease,bell} from './rig.js';
+const PAL={SHELL:'#f0452a',DARK:'#b02418',BELLY:'#ffd9a0',CLAW:'#ff5a30',TIP:'#fff0d0',CAP:'#24407c',CUFF:'#3a5ca8',GOLD:'#ffc93a',HAIR:'#f4f2ea',IRIS:'#5a8a3a',WHITE:'#fffbea',INK:'#241420',SPOT:'#ff9a5a'};
+const KPAL={HULL:'#2f9aa0',HULL2:'#e8dcc0',RUST:'#b4562a',WOOD:'#c88a4a',WATER:'#28c4d8',FOAM:'#eafcff',STAR:'#ff8a3a',RIM:'#e8dcc0',TYRE:'#3a3440',PIPE:'#ffd23e',PTIP:'#ff4a3a',RING:'#ff4a3a',BARN:'#e4dccb',WEED:'#3aa84a',ROCK:'#7a7488'};
+const pal=o=>({...PAL,...o.s?.pal});
+const star=(r,t,k=.45,n=5)=>ext(Array.from({length:n*2},(_,i)=>{const a=i/(n*2)*6.283,q=i%2?r*k:r;return[Math.sin(a)*q,Math.cos(a)*q]}),t,t*.3);
+const barn=()=>lathe([[.065,0],[.05,.05],[.03,.062],[.001,.03]],7);
+const L1=.27,L2=.41;
+export const info={id:'crab',name:'Pinch',tag:'Low Tide',color:'#f0452a',accent:'#ffc93a',stats:{speed:3,accel:2,handling:3,weight:5},bio:'Goes sideways on principle. Will not be taking questions.'};
+export const driver={id:'crab',boostFace:FACE.angry,standH:.4,stanceYaw:1.12,
+ rig:{neck:[.2,0],shoulder:[.44,.17,-.14],armLen:.25,sw:[.28,-.5],swR:.37,headTop:1.2,pole:[1,.35,.6]},
+ // six jointed legs, posed in tick(): the tips stay planted, the body sways above them
+ legs:o=>({build(b,H){const P=pal(o),m=b.meta,chrome=o.skin=='king',ma=(c,q)=>chrome?M.chrome(c,{r:.26,m:.65,ao:0,...q}):M.gloss(c,{r:.35,m:0,ao:0,...q}),c=Math.cos(-1.12),s=Math.sin(-1.12);m.soft=1;m.crabFeet=[];m.crabHips=[];
+  for(let i=0;i<6;i++){const q=i<3?-1:1,j=i%3,hx=q*.2,hz=(j-1)*.15,fx=q*[.4,.5,.4][j],fz=(j-1)*.2,X=fx*c+fz*s,Z=-fx*s+fz*c;m.crabHips.push([hx,.06,hz]);m.crabFeet.push([X,b.o[1]-H+.012-.3,Z,q,j]);
+   b.bone('crab_lu'+i,'chassis',hx,.1,hz);b.bone('crab_ls'+i,'chassis',hx,.1-L1,hz);b.part(tube([[hx,.13,hz],[hx,.1-L1*.5,hz],[hx,.1-L1,hz]],[.05,.066,.052],2,6),ma(P.CLAW),'crab_lu'+i);b.part(blob(.062,.062,.062,6,4),ma(P.DARK),'crab_ls'+i,[hx,.1-L1,hz]);
+   b.part(tube([[hx,.1-L1,hz],[hx,.1-L1-L2*.35,hz],[hx,.1-L1-L2*.72,hz],[hx,.1-L1-L2,hz]],[.05,.062,.04,.01],4,6,{lin:true}),ma('',{c:(x,y,z,nx,ny,nz,k)=>k>2?P.TIP:P.CLAW}),'crab_ls'+i)}}}),
+ driver(b,o){const P=pal(o),{SHELL,DARK,BELLY,CLAW,TIP,CAP,CUFF,GOLD,HAIR,IRIS,WHITE,INK,SPOT}=P,sk=o.skin,can=sk=='hermit',chef=sk=='chef',deep=sk=='deep',king=sk=='king';
+  const sh=(c,q)=>king?M.chrome(c,{r:.24,m:.68,k:1,...q}):M.gloss(c,{r:deep?.18:.34,m:0,k:1,...q});
+  const face=b.faces(48,34,(g,f)=>{for(const q of[-1,1]){const x=24+q*12;g.save();g.beginPath();g.rect(x-12,0,24,22);g.clip();eye(g,q,x,11.5,f==2?0:f,{rx:8,ry:8.5,white:WHITE,iris:IRIS,ink:INK,lid:DARK,rim:INK,shine:deep?'#b8ffff':'#ffffff'});if(f==0||f==2||f==6||f==7){const c=f==2?8:7;for(let i=-12;i<12;i++){const h=c-q*i*(f==2?.4:.18);px(g,DARK,x+i,0,1,h);px(g,INK,x+i,h,1,2)}}g.restore()}
+   if(f==1||f==9){oval(g,INK,24,23,13,10,(x,y)=>y>=0);oval(g,'#ff7a6a',24,32,6,3)}else if(f==5||f==3){oval(g,INK,24,28,6,5);oval(g,'#7a2030',24,29,4,3)}else curve(g,INK,24,f==8?32:30,f==2?22:18,f==8?-6:-4,2);
+   if(deep)for(let i=0;i<6;i++)px(g,'#f4ffff',12+i*4.5,25+(i%2)*3,2,4)});
+  const sub=(x,y,w,h)=>[face[0]+x/256,face[1]+y/256,w/256,h/256];
+  const mark=b.decal(72,28,g=>{const C=deep?'#5af0ff':SPOT;for(const q of[-1,1]){const x=36+q*20;ring(g,C,x,11,8,2.6);ring(g,C,x,11,3.4,2);for(const[a,c,r]of[[31,6,2.4],[33,15,1.8],[8,20,2],[25,23,2]])oval(g,C,36+q*a,c,r)}for(let i=0;i<3;i++)oval(g,C,36,8+i*7,3.4-i*.8)});
+  const badge=b.decal(22,22,g=>{oval(g,GOLD,11,11,10.5);oval(g,CAP,11,11,8.6);px(g,GOLD,10,5,2,12);px(g,GOLD,7,8,8,2);ring(g,GOLD,11,5,2.4,1.2);curve(g,GOLD,11,13,12,4,2);px(g,GOLD,5,11,2,3);px(g,GOLD,15,11,2,3)});
+  /* ---- belly ---- */
+  b.part(lathe([[.2,-.08],[.27,-.02],[.3,.08],[.31,.18],[.29,.28]],14),chef?M.soft('',{k:.9,c:(x,y,z,nx,ny,nz)=>nz<-.3&&Math.abs(x-y*.4+.05)<.035?CUFF:'#fbfaf4'}):sh('',{k:.8,c:(x,y,z,nx,ny,nz,i)=>i%2?BELLY:mix(BELLY,DARK,.25)}),'torso',[0,-.03,0],null,[1.12,.88,.95]);
+  if(!o.stand)both(q=>{for(let i=0;i<3;i++){const z=-.22+i*.15;b.part(tube([[q*.28,.16,z*.7],[q*.42,.25,z*.8],[q*.46,.19,z*.8-.02],[q*.41,.12,z*.8-.03]],[.048,.052,.042,.01],5,5,{up:[0,0,1]}),sh('',{ao:0,c:(x,y,z,nx,ny,nz,i)=>i>3?TIP:CLAW}),'torso')}});
+  /* ---- claws: the right one is the serious one ---- */
+  arms(b,{r:[.075,.065,.07],n:6,seg:6,mat:sh('',{ao:0,c:(x,y,z,nx,ny,nz,i)=>i==2||i==3?DARK:chef&&i<2?'#fbfaf4':CLAW}),hand:(q,p,bn)=>{const s=q>0?1.14:1,at=(x,y,z)=>[p[0]+q*x*s,p[1]+y*s,p[2]+z*s],n=q>0?'R':'L',fb=bn,cm=sh('',{ao:.1,c:(x,y,z,nx,ny)=>y<p[1]-.27*s?TIP:CLAW});
+   bn=b.bone('foreclaw'+n,fb,...p);b.part(blob(.155*s,.18*s,.115*s,9,6,(v,d)=>{if(d.y>0)v.x*=1-.3*d.y}),sh(CLAW,{ao:.1}),bn,at(.02,-.02,0));
+   b.part(tube([at(.09,-.08,0),at(.155,-.21,0),at(.1,-.33,0),at(.005,-.385,0)],[.09*s,.082*s,.055*s,.008],6,7,{up:[0,0,1]}),cm,bn);
+   b.bone('forepin'+n,bn,...at(-.07,-.1,0));b.part(tube([at(-.06,-.07,0),at(-.125,-.19,0),at(-.095,-.29,0),at(-.02,-.35,0)],[.07*s,.062*s,.042*s,.008],5,6,{up:[0,0,1]}),cm,'forepin'+n);
+   for(let i=0;i<3;i++)b.part(blob(.026*s,.026*s,.026*s,5,3),king?M.gloss(['#ff3a5a','#3af0c0','#6a7aff'][i],{ao:0,e:.35}):sh(deep?'#5af0ff':SPOT,{ao:0,e:deep?1.2:0}),bn,at(.02+(i-1)*.07,.03-Math.abs(i-1)*.03,.108));
+   if(king)b.part(torus(.1*s,.03*s,4,9).rotateX(1.57),M.gloss('#fff6ec',{r:.2,m:0,ao:0}),bn,at(0,.15,0))}});
+  /* ---- the shell is the head ---- */
+  b.at(0,.45,0,()=>{const W=can?.47:.62;
+   b.part(blob(W,.27,can?.36:.42,18,10,(v,d)=>{if(d.y<0)v.y*=.95;v.x*=1-.1*d.z;const e=Math.max(0,1-Math.abs(d.y)*2.6);if(Math.abs(d.x)>.35&&d.z<.45)v.x*=1+.05*e*Math.cos(Math.atan2(d.x,d.z)*12)}),sh('',{ao:.25,c:(x,y,z,nx,ny,nz,i)=>i<4?BELLY:i<6?mix(SHELL,DARK,.55):SHELL,d:[{r:sub(0,22,48,12),side:'z-',c:[0,-.04],s:[.5,.17],ch:1,min:.1},{r:mark,side:'z+',c:[0,.05],s:[1.12,.36],min:.1}]}),'head');
+   both(q=>{for(let i=0;i<(can?1:4);i++){const a=q*(1.35+i*.27),l=deep?.24:.1;b.part(cone(.045,l,5),sh(deep?TIP:DARK,{ao:0,k:.3}),'head',[Math.sin(a)*(W-.02),.015,Math.cos(a)*.41],[0,0,-q*1.5+0])}
+    // cheeks and moustache
+    if(!deep){b.part(blob(.05,.032,.02,7,4),M.soft(king?'#ff8a5a':'#ff9a7a',{ao:0}),'head',[q*.3,-.0,-.375],[0,-q*.6,0])}});
+   b.bone('crab_tash','head',0,.02,-.4);if(!deep){both(q=>b.part(tube([[0,.035,-.43],[q*.11,.05,-.455],[q*.22,-.005,-.43],[q*.29,-.08,-.385]],[.05,.068,.052,.008],5,6,{up:[0,0,1],flat:.8}),M.soft(HAIR,{ao:.15,k:.6}),'crab_tash'));b.meta.chains.push({bones:['crab_tash'],w:15,zeta:.2,gx:-.35,gy:.3,gz:.15,sway:[.03,2.2]})}
+   else both(q=>b.part(cone(.022,-.11,5),M.gloss('#f4ffff',{ao:0}),'head',[q*.1,-.1,-.385],[.2,0,q*.1]));
+   // eyes on stalks, brows on eyes
+   both((q,n)=>{const e='crab_eye'+n,a='crab_ball'+n,w='crab_brow'+n,X=q*.27,Y=.5,Zz=-.25;b.bone(e,'head',q*.2,.18,-.22);b.bone(a,e,X,Y,Zz);b.bone(w,a,X,Y+.07,Zz-.1);b.part(tube([[q*.19,.14,-.21],[q*.22,.3,-.24],[X,Y-.06,Zz]],[.066,.05,.058],4,7,{up:[1,0,0]}),sh('',{ao:0,c:(x,y,z,nx,ny,nz,i)=>i%2?DARK:CLAW}),e);
+    b.part(blob(.145,.15,.14,12,9),M.gloss(DARK,{r:.3,m:0,ao:0,d:{r:sub(q<0?24:0,0,24,22),side:'z-',c:[0,0],s:[.285,.275],ch:1,min:.1}}),a,[X,Y,Zz]);
+    b.part(tube([[X-.14,Y+.09,Zz-.085],[X-.05,Y+.125,Zz-.135],[X+.05,Y+.125,Zz-.135],[X+.14,Y+.09,Zz-.085]],[.03,.055,.055,.03],5,6,{up:[0,0,1]}),deep?M.glow('#5af0ff',.7,{k:1}):M.soft(HAIR,{ao:0,k:.5}),w);
+    b.meta.chains.push({bones:[e],w:q>0?13:15,zeta:.16,gx:-.4,gy:-.28,gz:.28,gh:.25,sway:[.05,1.9],ph:q*1.3,rest:[0,0]})});
+   const barns=L=>L.forEach(([x,y,z,s])=>{const d=[x/.65/.65,y/.255/.255,z/.42/.42],l=Math.hypot(...d);b.part(barn(),M.matte(king?'#fff':'#efe6d2',{k:.4,ao:.3}),'head',[x,y,z],[Math.acos(d[1]/l)*Math.cos(Math.atan2(d[0],d[2])),0,-Math.acos(d[1]/l)*Math.sin(Math.atan2(d[0],d[2]))],s)});
+   if(sk=='classic'||!(can||chef||deep||king)){ // captain's knit cap
+    barns([[.46,.17,.1,1.1],[.53,.12,.02,.8],[.42,.19,-.03,.75],[-.5,.15,.08,1]]);
+    b.bone('crab_cap','head',0,.2,.06);b.bone('crab_pom','crab_cap',0,.5,.09);const kn=(c)=>M.soft('',{r:.9,k:.25,ao:.15,c:(x,y,z,nx,ny,nz,i,k)=>k%2?c:mix(c,'#000000',.16)});b.part(lathe([[.24,.2],[.255,.28],[.235,.38],[.16,.47],[.05,.51]],16),kn(CAP),'crab_cap',[0,0,.06]);b.part(lathe([[.235,.17],[.285,.19],[.29,.27],[.24,.29]],16),kn(CUFF),'crab_cap',[0,0,.06]);
+    b.part(ext(Array.from({length:11},(_,i)=>{const a=i/10*3.1416;return[Math.cos(a)*.17,Math.sin(a)*.17]}),.03,.008).rotateX(-1.57),M.gloss('#1a2038',{r:.25,m:0,ao:0,k:.4}),'crab_cap',[0,.22,-.18],[-.2,0,0]);for(const s of[-1,1])b.part(cyl(.088,.088,.03,12).rotateX(1.57),M.paint(GOLD,{ao:0,d:{r:badge,side:s<0?'z-':'z+',c:[0,0],s:[.176,.176]}}),'crab_cap',[0,.275,.06+s*.278],[-s*.12,0,0]);
+    b.part(blob(.085,.085,.085,7,5),M.soft(HAIR,{k:0,ao:.2}),'crab_pom',[0,.56,.06]);b.meta.chains.push({bones:['crab_cap','crab_pom'],w:14,zeta:.17,gy:-.18,gz:.16,gx:-.2,gh:.25,sway:[.02,2]})}
+   if(can){ // hermit in a tin: label, ridges, lid still hanging on
+    const lab=b.decal(88,28,g=>{px(g,'#fff6dc',0,0,88,28);px(g,CAP,0,0,88,4);px(g,CAP,0,24,88,4);oval(g,GOLD,24,14,11,9);oval(g,CAP,22,14,7,4.5);px(g,CAP,28,10,4,9);px(g,'#fff',18,12,2,2);for(let i=0;i<4;i++)px(g,CAP,42,8+i*3.6,[34,26,36,18][i],2)}),end=b.decal(28,28,g=>{for(const r of[13.5,9.5,5.5])ring(g,'#7d8898',14,14,r,1.6)});
+    const tin=M.chrome('#d4dce6',{r:.3,m:.6,ao:0,k:.6}),R=.4,cy=.13;b.part(lathe([[R*.92,-.12],[R,-.1],[R+.02,-.07],[R,-.04],[R,.42],[R+.02,.45],[R,.48],[R*.9,.485],[R*.88,.46],[0,.46]],22).rotateX(1.57),{...tin,c:(x,y,z,nx,ny,nz)=>z>.12&&z<.5&&Math.abs(nz)<.4?(z<.17||z>.44?CAP:'#fff6dc'):'#d4dce6',d:[{r:end,side:'z+',c:[0,0],s:[.72,.72],min:.8},{r:lab,side:'y+',c:[0,0,.19],s:[.76,.27],min:.35},{r:lab,side:'x+',c:[0,0,.19],s:[.36,.27],min:.3}]},'head',[0,cy,.08],[-.1,0,.04]);
+    b.bone('crab_cap','head',0,cy+R-.01,.0);const l=[];b.part(lathe([[.37,-.012],[.385,0],[.37,.012],[.3,.0],[0,.004]],16,a=>1).rotateX(1.57),{...tin,d:[{r:end,side:'z+',c:[0,0],s:[.7,.7],min:.6},{r:end,side:'z-',c:[0,0],s:[.7,.7],min:.6}]},'crab_cap',[0,cy+R+.33,.06],[.32,0,.06]);b.part(torus(.06,.018,5,10),tin,'crab_cap',[.03,cy+R+.6,.1],[.5,0,0]);
+    b.meta.chains.push({bones:['crab_cap'],w:11,zeta:.13,gy:-.35,gz:.35,gx:-.1,gh:.1,wind:.12,flap:[.05,15,.1]})}
+   if(chef){ // nigiri on the shell, paper hat, knotted headband
+    b.part(blob(.4,.17,.36,12,6,(v,d)=>{v.x=Math.sign(v.x)*Math.abs(v.x)**.8*.83}),M.soft('#fffdf6',{k:.3,ao:.35,c:(x,y,z,nx,ny,nz,i,k)=>(i*5+k*3)%4?'#fffdf6':'#ece6da'}),'head',[0,.245,.13]);
+    b.part(hull([[-.34,.24,.24,.03],[-.29,.33,.3,.05],[-.2,.385,.32,.058],[-.1,.41,.33,.06],[0,.42,.34,.06],[.1,.42,.34,.06],[.2,.405,.34,.06],[.29,.37,.34,.06],[.37,.31,.32,.058],[.44,.23,.28,.05],[.5,.14,.2,.03]].map(s=>[...s,3]),10),M.gloss('',{r:.25,m:0,k:.6,ao:0,c:(x,y,z,nx,ny,nz,i)=>i%2?'#ff6a34':'#ffb890'}),'head',[0,.0,.09]);
+    b.part(hull([[.16,.29,.365,.215,3.6],[.32,.27,.365,.215,3.6]],14),M.soft('#1c3a2c',{k:.4,ao:0}),'head');
+    b.bone('crab_cap','head',0,.44,.02);b.part(lathe([[.17,.42],[.185,.5],[.19,.64],[.17,.66],[0,.655]],16),M.soft('#ffffff',{k:.5,ao:.2}),'crab_cap',[0,0,.06]);b.part(lathe([[.178,.455],[.197,.46],[.197,.53],[.18,.535]],16),M.soft('',{ao:0,k:.6,c:(x,y,z,nx,ny,nz,i,k)=>k%4<2?CUFF:'#fbfaf4'}),'crab_cap',[0,0,.06]);b.part(blob(.05,.05,.045,8,6),M.soft(CUFF,{ao:0}),'crab_cap',[0,.5,.27]);
+    both((q,n)=>{const bs=[b.bone('crab_k0'+n,'crab_cap',q*.02,.5,.28),b.bone('crab_k1'+n,'crab_k0'+n,q*.09,.44,.42)];b.part(tube([[q*.02,.5,.28],[q*.09,.46,.42],[q*.15,.44,.58]],[.03,.055,.06],5,6,{flat:.25,up:[0,1,0]}),M.soft('',{ao:0,c:(x,y,z,nx,ny,nz,i)=>i%2?'#fbfaf4':CUFF}),b.chain(bs));b.meta.chains.push({bones:bs,w:10,zeta:.2,gy:-.4,gx:-.4,droop:.35,hi0:.4,flap:[.18,12,.8],ph:q})});b.meta.chains.push({bones:['crab_cap'],w:15,zeta:.18,gy:-.14,gz:.16,gx:-.16,gh:.2})}
+   if(deep){ // spines, light organs and a lamp on a rod
+    for(const[x,z,l]of[[0,.2,.3],[.2,.16,.24],[-.2,.16,.24],[.38,.08,.18],[-.38,.08,.18]])b.part(cone(.05,l,5),sh('',{k:.3,ao:0,c:(X,y)=>y>.3?TIP:SHELL}),'head',[x,.2-Math.abs(x)*.12,z],[.5,0,-x*1.3]);
+    for(let i=0;i<13;i++){const a=(i/12-.5)*4.2;b.part(blob(.026,.026,.026,5,3),M.glow('#5af0ff',1.5,{ch:3}),'head',[Math.sin(a)*.615*(1-.1*Math.cos(a)),.07,Math.cos(a)*.41])}
+    const pt=[[0,.2,-.02],[0,.5,.12],[0,.8,.1],[0,.95,-.1],[0,.9,-.32]],bs=pt.slice(0,4).map((p,i)=>b.bone('crab_rod'+i,i?'crab_rod'+(i-1):'head',...p));b.part(tube(pt,[.05,.036,.028,.02,.016],14,7,{up:[1,0,0]}),sh('',{ao:0,c:(x,y,z,nx,ny,nz,i)=>i%4==3?'#5af0ff':SHELL}),b.chain(bs));b.part(blob(.125,.135,.125,12,9),M.glow('#b8fff4',1.5,{k:1.2}),'crab_rod3',[0,.8,-.35]);b.part(lathe([[.03,.1],[.08,.06],[.1,-.0]],8),sh(DARK,{ao:0}),'crab_rod3',[0,.87,-.35]);for(let i=0;i<3;i++)b.part(tube([[(i-1)*.05,.7,-.35],[(i-1)*.1,.58,-.33],[(i-1)*.07,.5,-.36]],[.016,.012,.004],4,4),M.glow('#5af0ff',.9),'crab_rod3');
+    b.meta.chains.push({bones:bs,w:8,zeta:.17,gx:-.4,gy:-.4,gz:.35,gh:.3,sway:[.09,1.7],flap:[.03,8,1]})}
+   if(king){ // scallop throne, pearls, gems, crown
+    const G=(c,q)=>M.chrome(c,{r:.2,m:.7,ao:0,...q}),J=(c,e=.45)=>M.gloss(c,{r:.05,m:.1,k:0,ao:0,e}),N=9,out=[[-.12,-.06]];for(let i=0;i<N*3;i++){const a=((i+.5)/(N*3)-.5)*3.0,r=.56+.065*Math.abs(Math.sin((i+.5)/3*3.1416));out.push([Math.sin(a)*r*1.02,Math.cos(a)*r])}out.push([.12,-.06]);const fz=.27,ti=.2,f=(x,y,z)=>[x,.1+y*Math.cos(ti)-z*Math.sin(ti),fz+y*Math.sin(ti)+z*Math.cos(ti)];
+    b.part(ext(out,.05,.014),G('',{k:.3,c:(x,y)=>GOLD}),'head',[0,.1,fz],[ti,0,0]);for(let i=0;i<N;i++){const a=((i+.5)/N-.5)*3.0,s=Math.sin(a),c=Math.cos(a);b.part(tube([f(s*.1,c*.1,.02),f(s*.56,c*.54,.03)],[.022,.042],1,5,{lin:true}),G(i%2?'#fff0b0':'#ff9a5a',{k:1}),'head');b.part(blob(.054,.054,.054,5,4),M.gloss('#fff4ec',{r:.12,m:0,ao:0,e:.12}),'head',f(s*.625,c*.62,0))}
+    b.part(blob(.1,.1,.06,9,6),J('#ff2f5a',.7),'head',f(0,.13,.07));both(q=>{b.part(blob(.06,.075,.035,6,5),J('#2af0b0'),'head',f(q*.21,.21,.065));b.part(blob(.05,.06,.035,6,5),J('#5a7aff'),'head',f(q*.17,.4,.065))});b.part(blob(.05,.065,.035,6,5),J('#c04aff'),'head',f(0,.42,.065));
+    [[.47,.165,.12,'#2af0b0'],[-.47,.165,.12,'#ff2f5a'],[.54,.11,-.05,'#5a7aff'],[-.54,.11,-.05,'#ffb01e'],[.42,.05,.31,'#c04aff'],[-.42,.05,.31,'#2af0b0'],[0,.04,.415,'#ff2f5a'],[.22,.05,.385,'#5a7aff'],[-.22,.05,.385,'#ffb01e']].forEach(([x,y,z,c])=>b.part(blob(.055,.045,.055,5,3),J(c),'head',[x,y,z]));
+    b.bone('crab_cap','head',0,.22,-.02);b.part(lathe([[.15,.2],[.16,.3],[.175,.36]],12),G(GOLD),'crab_cap',[0,0,-.02]);for(let i=0;i<6;i++){const a=i/6*6.283,x=Math.sin(a)*.165,z=Math.cos(a)*.165-.02;b.part(cone(.06,.16,4),G(GOLD,{k:0}),'crab_cap',[x,.35,z]);b.part(blob(.036,.036,.036,4,3),J(['#ff2f5a','#2af0b0','#5a7aff'][i%3],.8),'crab_cap',[x,.52,z])}b.part(blob(.13,.14,.13,7,4),M.soft('#b01840',{ao:0}),'crab_cap',[0,.32,-.02]);b.meta.chains.push({bones:['crab_cap'],w:15,zeta:.16,gy:-.2,gz:.2,gx:-.2,gh:.25})}
+  })},
+ init(r){r.x.snap=[new Spring(24,.3),new Spring(24,.3)];r.x.br=new Spring(16,.4);r.x.by=new Spring(16,.4);r.x.V=Array.from({length:5},()=>new T.Vector3());r.x.sc=0;r.x.ph=0},
+ event(r,n){const p=r.x.snap;if(n=='boost'||n=='win'||n=='go')for(const s of p)s.v+=14;if(n=='bump'||n=='item'||n=='overtake'||n=='throw')p[1].v+=14},
+ tick(r,dt,s,t){const b=r.b,f=r.f,he=b.head,hy=he.rotation.y,x=r.x;
+  // a shell does not turn like a neck: the eyes do the looking
+  const ks=r.board?.3:.35;he.rotation.y=hy*ks;const ey=Math.max(-1.25,Math.min(1.25,hy*(1-ks)));b.crab_ballL.rotation.y=b.crab_ballR.rotation.y=ey;
+  const A=x.br.step(dt,f==FACE.angry?.42:f==FACE.happy||f==FACE.wink?.02:f==FACE.surprised?-.2:f==FACE.sad?-.36:f==FACE.hurt?-.25:.2),Y=x.by.step(dt,f==FACE.surprised?.075:f==FACE.happy?.035:f==FACE.blink?-.03:f==FACE.angry?-.03:0);
+  for(let q=0;q<2;q++){const n=q?'R':'L',sd=q?1:-1,w=b['crab_brow'+n];w.rotation.z=sd*A;w.position.y=w.userData.p0.y+Y;const hk=r.board?0:1-Math.min(1,r.arm[q].k.x*1.3),C=b['foreclaw'+n];if(hk>.01){d1.set(sd*.8,.62,-.62).normalize();q1.setFromUnitVectors(DN,d1);q2.copy(b['fore'+n].quaternion).invert().multiply(q1);C.quaternion.identity().slerp(q2,hk)}else C.quaternion.identity();const free=r.arm[q].k.x,sn=x.snap[q].step(dt,free>.4&&r.mood!='lose'?.22+.24*Math.sin(t*(r.act||r.mood=='win'?19:5)+q*2):.05);b['forepin'+n].rotation.z=-sd*Math.max(-.12,Math.min(.6,sn))}
+  if(!r.board)return;const m=r.model.meta,to=b.torso,[h,a,d,p,k]=x.V;if(!m.crabFeet)return;to.updateMatrix();const want=Math.min(1,Math.abs(r.sp.lat.v)*.5+Math.abs(r.sp.tw.v)*.35+(r.mood=='win'?1:0));x.sc+=(want-x.sc)*Math.min(1,dt*8);x.ph+=dt*(10+x.sc*12);
+  for(let i=0;i<6;i++){const F=m.crabFeet[i],H=m.crabHips[i],q=F[3];h.set(H[0],H[1]-.06,H[2]).applyMatrix4(to.matrix);a.set(F[0],F[1]+Math.max(0,Math.sin(x.ph+i*2.4))*.09*x.sc+(s.grounded===false?.05+.03*Math.sin(t*20+i*2):0),F[2]);
+   d.subVectors(a,h);const l=d.length(),st=Math.max(1,l/((L1+L2)*.98)),u=L1*st,v=L2*st,c=Math.min(l,(u*u-v*v+l*l)/(2*l)),ex=Math.sqrt(Math.max(0,u*u-c*c));d.normalize();p.set(F[0],.42,F[2]*1.15);p.addScaledVector(d,-p.dot(d)).normalize();k.copy(h).addScaledVector(d,c).addScaledVector(p,ex);
+   const U=b['crab_lu'+i],S=b['crab_ls'+i];U.position.copy(h);d.subVectors(k,h);U.scale.y=d.length()/L1;U.quaternion.setFromUnitVectors(DN,d.normalize());S.position.copy(k);d.subVectors(a,k);S.scale.y=d.length()/L2;S.quaternion.setFromUnitVectors(DN,d.normalize())}},
+ // menu: glares left, glares right, shakes a claw at the clouds
+ idle(r,P,t){const u=t%10;P.face=0;if(u>1&&u<2.4){P.hy=1.2;P.hr=.06;P.face=FACE.angry}else if(u>2.4&&u<3.8){P.hy=-1.2;P.hr=-.06;P.face=FACE.angry}
+  else if(u>5&&u<7.4){const k=ease((u-5)*4)*ease((7.4-u)*4);r.reach(1,k,.45,.95+Math.sin(t*17)*.12,.2);P.hp=.16*k;P.lean=.08*k;P.face=FACE.angry;P.lift+=.03*k}else if(u>8.4&&u<9.4){P.lift=-.05;P.hp=-.14;P.face=FACE.blink}},
+ taunt(r,P,u,k){P.twist+=.45*k;P.hy+=1.25*k;P.lean+=Math.sin(u*38)*.09*k;P.lift+=Math.abs(Math.sin(u*38))*.05*k;const f=Math.sin(u*38)*.18;r.reach(0,k,.65,.85+f,.1);r.reach(1,k,.65,.85-f,.1);P.face=u>.75?FACE.happy:FACE.angry},
+ win(r,P,t,f){P.lean=Math.sin(f)*.2;P.lift=Math.abs(Math.sin(f))*.12;P.hp=.08;P.face=t%3<2?FACE.angry:FACE.happy;const w=Math.sin(f*2)*.16;r.reach(0,1,.6,.95+w,.05);r.reach(1,1,.6,.95-w,.05)}
+};
+const DN=new T.Vector3(0,-1,0),d1=new T.Vector3(),q1=new T.Quaternion(),q2=new T.Quaternion();
+/* ---- tide-pool buggy: a boat that sank upwards ---- */
+const HW=[[-1.52,.7,.04,.09],[-1.36,.64,.22,.15],[-1.05,.58,.4,.2],[-.5,.54,.52,.22],[.2,.53,.55,.22],[.8,.53,.54,.22],[1.16,.55,.49,.2],[1.24,.57,.45,.17]];
+export const vehicle={id:'crab_kart',kind:'kart',blurb:'Takes on water. Has decided to keep it.',stats:{speed:0,accel:-1,handling:0,offroad:1},
+ seat:[0,.83,.14],wheels:[{x:.78,z:-.92,r:.34,w:.28},{x:.82,z:.76,r:.41,w:.36}],exh:[.36,1.02,1.4],engine:{f:26,a:.011},
+ vehicle(b,o){const P={...KPAL,...o.tint},{HULL,HULL2,RUST,WOOD,WATER,FOAM,STAR,RIM,TYRE,PIPE,PTIP,RING,BARN,WEED,ROCK}=P,gl=P.glow||0,body=(c,q)=>P.metal?M.chrome(c,{r:.27,m:.65,k:.7,...q}):M.paint(c,{r:.55,m:0,k:.7,...q});
+  const wat=b.decal(40,88,g=>{px(g,WATER,0,0,40,88);const L=mix(WATER,FOAM,.45);if(P.coins)for(let i=0;i<70;i++){const x=(i*17)%40,y=(i*31)%88;oval(g,i%2?'#ffe27a':'#e89a1a',x,y,3.4,2.4);px(g,'#fff6c0',x-1,y-1,2,1)}else{for(let i=0;i<26;i++){const x=(i*15+3)%36,y=(i*23+5)%84;curve(g,L,x+3,y,9,i%2?2:-2,1)}for(let i=0;i<14;i++)px(g,FOAM,(i*11+2)%38,(i*37+9)%86,2,1)}});
+  const side=b.decal(110,28,g=>{for(const[x,y,r]of[[10,20,5],[16,23,6],[60,24,5],[66,21,4],[100,20,6],[92,24,5]]){oval(g,RUST,x,y,r+1,r);oval(g,mix(RUST,'#ffb05a',.35),x,y,r-2)}for(const x of[14,63,97])px(g,RUST,x,20,2,8);oval(g,HULL2,38,13,12);oval(g,RUST,38,13,9.5);num(g,'4',34,7,2,HULL2);for(let i=0;i<12;i++)px(g,mix(HULL,'#000000',.25),4+i*9,1,2,2)});
+  // hull, rust creeping up from the keel
+  b.part(hull(HW.map(s=>[...s,3.4]),14),body('',{ao:.25,c:(x,y,z,nx,ny,nz,i,k)=>ny>.6?HULL2:y<.44+((i*5)%3)*.03?RUST:y<.56?HULL2:HULL,d:['x+','x-'].map(s=>({r:side,side:s,c:[0,.6,-.02],s:[1.7,.3],min:.4}))}));
+  // the pool, held in by a wooden gunwale
+  b.part(hull(HW.slice(1,-1).map(([z,y,w,h])=>[z*.97,.765,w-.02,.018,2.6]),14),M.gloss(WATER,{r:P.coins?.3:.06,m:P.coins?.4:0,k:.5,ao:0,e:.1+gl,d:{r:wat,side:'y+',c:[0,0,-.08],s:[1.1,2.5]}}));
+  const rim=[];for(const[z,y,w,h]of HW)rim.push([w+.005,y+h-.005+(z<-.9?(-.9-z)*.06:0),z]);const all=[...rim.map(([x,y,z])=>[-x,y,z]).reverse(),...rim];b.part(tube(all,.05,24,5,{up:[0,1,0]}),P.metal?M.chrome(WOOD,{r:.22}):M.matte('',{k:.5,ao:0,c:(x,y,z,nx,ny,nz,i)=>i%4==3?mix(WOOD,'#000000',.3):WOOD}));b.part(tube([[-.45,.74,1.24],[.45,.74,1.24]],.05,1,7,{lin:true,up:[0,1,0]}),P.metal?M.chrome(WOOD):M.matte(WOOD));
+  b.part(torus(1,.09,4,16).rotateX(1.57),M.soft(FOAM,{ao:0,e:gl*.5}),'chassis',[0,.785,.14],null,[.37,.35,.37]);
+  // front of the pool: rocks, an anemone, one resident
+  for(const[x,y,z,r]of[[.13,.79,-1.1,.13],[-.1,.78,-1.16,.11],[-.3,.77,-.82,.1]])b.part(blob(r,r*.75,r*1.05,6,4),M.matte(ROCK,{ao:.4}),'chassis',[x,y,z],[0,x*9,0]);b.part(star(.12,.045),M.soft(STAR,{ao:0,k:.3}),'chassis',[.17,.885,-1.1],[-1.4,.2,.3]);
+  const an=b.bone('ck_anem','chassis',-.3,.82,-.82);for(let i=0;i<5;i++){const a=i/5*6.283,X=Math.sin(a),Z=Math.cos(a);b.part(tube([[-.3+X*.03,.82,-.82+Z*.03],[-.3+X*.08,.9,-.82+Z*.08],[-.3+X*.09,.97,-.82+Z*.09]],[.03,.024,.03],2,5),M.soft(PTIP,{ao:0,e:gl}),an)}b.meta.chains.push({bones:[an],w:10,zeta:.16,gx:-.5,gy:.3,gz:.4,sway:[.14,2.2]});
+  b.bone('ck_fish','chassis',.28,.78,-.72);b.part(blob(.05,.075,.12,7,5),M.gloss(PIPE,{r:.25,m:0,ao:0,c:(x,y,z,nx,ny,nz,i,k)=>k%3?PIPE:FOAM}),'ck_fish',[.28,.8,-.72]);b.part(ext([[0,0],[.08,.07],[.08,-.07]],.02).rotateY(-1.57),M.soft(PTIP,{ao:0}),'ck_fish',[.28,.81,-.62]);both(q=>b.part(blob(.018,.018,.018,5,4),M.gloss('#1a1420',{ao:0}),'ck_fish',[.28+q*.042,.82,-.79]));
+  // axles
+  for(const w of b.meta.wheels.filter((_,i)=>i%2))b.part(tube([[-.68,w.r,w.z],[.68,w.r,w.z]],.055,1,7,{lin:true,up:[0,1,0]}),M.dark(P.metal?WOOD:'#5a4a48'));
+  // barnacle clusters
+  both(q=>{for(const[z,y,s]of[[-.58,.56,1.3],[-.45,.5,.95],[.2,.62,1.1]]){const w=.03+HW.reduce((a,h)=>Math.abs(h[0]-z)<Math.abs(a[0]-z)?h:a)[2];b.part(barn(),king(P,BARN),'chassis',[q*(w-.05),y,z],[0,0,-q*1.45],s*1.15)}
+   // snorkels
+   b.part(tube([[q*.38,.62,1.12],[q*.39,.85,1.13],[q*.375,1.0,1.2],[q*.36,1.02,1.38]],.062,8,6,{up:[1,0,0]}),M.gloss('',{r:.3,m:0,ao:0,c:(x,y,z,nx,ny,nz,i)=>i>5?PTIP:PIPE}));b.part(torus(.062,.02,4,9),M.dark(TYRE,{ao:0}),'chassis',[q*.36,1.02,1.385]);b.part(cyl(.048,.048,.015,9).rotateX(1.57),M.glow('#ff9a3a',.8,{ch:3}),'chassis',[q*.36,1.02,1.388]);
+   light(b,q*.38,.54,1.27,.075,.07,'#ff2a30',WOOD);
+   b.part(cyl(.095,.105,.05,10),M.chrome(WOOD,{ao:0,m:.5}),'chassis',[q*.3,.84,-1.25]);b.part(blob(.085,.11,.085,7,5),M.glow('#ffe9a0',.75),'chassis',[q*.3,.94,-1.25]);b.part(cone(.1,.08,8),M.chrome(WOOD,{ao:0,m:.5}),'chassis',[q*.3,1.03,-1.25])});
+  // life ring on the stern, seaweed dragging behind it
+  b.part(torus(.2,.07,5,16),M.soft('',{ao:0,k:1,c:(x,y)=>Math.sin(Math.atan2(y-.56,x)*4)>0?RING:'#fff8ea'}),'chassis',[0,.56,1.31]);b.part(cyl(.13,.13,.02,12).rotateX(1.57),M.dark(mix(HULL,'#000000',.4),{ao:0}),'chassis',[0,.56,1.26]);
+  const bs=[0,1,2].map(i=>b.bone('ck_weed'+i,i?'ck_weed'+(i-1):'chassis',.12,.76-i*.02,1.28+i*.16));b.part(tube([[.12,.78,1.2],[.12,.77,1.32],[.14,.7,1.48],[.12,.64,1.7]],[.04,.06,.055,.01],8,6,{flat:.25,up:[0,1,0]}),M.gloss(WEED,{r:.3,m:0,ao:0,e:gl}),b.chain(bs));b.meta.chains.push({bones:bs,w:9,zeta:.2,droop:.35,flap:[.16,12,.8],gx:-.5,gy:-.4});
+  // starfish hubcaps
+  wheels(b,{rim:RIM,cap:STAR,tyre:TYRE});b.meta.wheels.forEach((w,i)=>{const q=i%2?1:-1,x=q*(w.x+w.w/2+.035);b.part(star(w.r*.66,.06,.42).rotateY(1.57),P.metal?M.chrome(STAR,{r:.2,ao:0,k:.4}):M.soft(STAR,{ao:0,k:.4}),'roll'+i,[x,w.r,w.z]);});
+  steering(b,{c:P.metal?'#7a1a30':'#7a4a2a',hub:PIPE})},
+ tick(r,dt,s,t){const f=r.b.ck_fish;if(!f)return;const u=(t*.55)%3,j=u<1?Math.sin(u*3.1416):0;f.position.y=f.userData.p0.y+j*.26-.03;f.rotation.x=u<1?(u-.5)*-1.8:0;f.rotation.y=Math.sin(t*3)*.25}
+};
+const king=(P,c)=>P.metal?M.gloss('#fff4ec',{r:.15,m:0,ao:0}):M.matte(c,{k:.4});
+export const skins=[{id:'classic',name:'Classic',rarity:0},
+ {id:'hermit',name:'Canned Response',rarity:1,pal:{SHELL:'#e89a6a',DARK:'#a85a3a',BELLY:'#ffe8cc',CLAW:'#d87a9a',TIP:'#fff4e4',CAP:'#c8283a',SPOT:'#ffe0b0',HAIR:'#8a5a3a',IRIS:'#3a7ac8'},tint:{HULL:'#c4ced8',HULL2:'#fff6dc',RUST:'#c8283a',WOOD:'#8e9aa8',STAR:'#d87a9a',RIM:'#c4ced8',PIPE:'#c4ced8',PTIP:'#c8283a',RING:'#ffc93a'}},
+ {id:'chef',name:'Omakase',rarity:2,pal:{SHELL:'#e85a3a',DARK:'#a02a24',CLAW:'#ff7a4a',CUFF:'#2a5ac0',HAIR:'#2a2430',IRIS:'#7a4a2a'},tint:{HULL:'#22202a',HULL2:'#d8302a',RUST:'#8a1a1e',WOOD:'#e8c890',WATER:'#8ec84a',FOAM:'#e8f8b0',STAR:'#ffb48a',RIM:'#fffdf6',PIPE:'#fffdf6',PTIP:'#d8302a',RING:'#2a5ac0',ROCK:'#fff6ea',WEED:'#1c3a2c',BARN:'#fffdf6'}},
+ {id:'deep',name:'Midnight Zone',rarity:3,pal:{SHELL:'#cfd8f0',DARK:'#8a94c0',BELLY:'#f0f2ff',CLAW:'#dfe4fa',TIP:'#7a8ae0',WHITE:'#101838',IRIS:'#5af0ff',INK:'#060a1c',SPOT:'#5af0ff'},tint:{glow:.35,HULL:'#18204a',HULL2:'#3a4a8a',RUST:'#0c1230',WOOD:'#5a6ab0',WATER:'#1ad0e8',FOAM:'#d0ffff',STAR:'#b88aff',RIM:'#3a4a8a',TYRE:'#10142c',PIPE:'#3a4a8a',PTIP:'#5af0ff',RING:'#5a6ab0',BARN:'#8a94c0',WEED:'#5af0ff',ROCK:'#2a3468'}},
+ {id:'king',name:'Finders Keepers',rarity:4,pal:{SHELL:'#ff9f22',DARK:'#c8641a',BELLY:'#ffe9b0',CLAW:'#ffae34',TIP:'#fff4d8',GOLD:'#ffa92a',HAIR:'#fff6ec',IRIS:'#d02050',SPOT:'#fff0b0'},tint:{metal:1,coins:1,glow:.12,HULL:'#a01838',HULL2:'#ffae34',RUST:'#6a0c28',WOOD:'#ffa92a',WATER:'#f49a22',FOAM:'#fff0b0',STAR:'#ffae34',RIM:'#a01838',TYRE:'#2c1420',PIPE:'#ffd24a',PTIP:'#a01838',RING:'#a01838',WEED:'#2af0b0',ROCK:'#2af0b0'}}];

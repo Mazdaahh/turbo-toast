@@ -1,0 +1,42 @@
+// DREAM EATER course: corners (x, z, radius); start line at z=0 heading north (-z) down Lullaby Lane. Everything bends: no two streets here are parallel.
+import {lay} from './mapkit.js';
+export const CORNERS=[[0,-364,84],[-216,-436,66],[-396,-310,84],[-360,-84,60],[-180,-132,55],[-114,48,72],[-252,132,60],[-432,72,72],[-516,274,84],[-360,445,84],[-144,325,64],[0,421,72]];
+export const START=[0,0];
+const flat=[];{let q=lay(CORNERS,START,[[0,0],[9999,0]]),s=0;q.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-q[i-1][0],p[2]-q[i-1][2]);flat.push([p[0],p[2],s])})}
+export const sAt=(x,z,s0=0)=>{let b=1e9,r=0;for(const q of flat)if(q[2]>=s0){const d=Math.hypot(q[0]-x,q[1]-z);if(d<b-.01){b=d;r=q[2]}}return r};
+const M={bend:sAt(-40,-372),crest:sAt(-130,-408),fork:sAt(-262,-404),hill:sAt(-360,-330),down:sAt(-380,-180),shops:sAt(-270,-108),park:sAt(-150,-50),play:sAt(-114,40),pond:sAt(-190,94),mid:sAt(-300,116),west:sAt(-400,83),far:sAt(-476,170),back:sAt(-440,360),low:sAt(-340,434),house:sAt(-232,374),dip:sAt(-144,337),home:sAt(-50,388),last:sAt(0,250)};
+export const MARKS=M;
+const HEIGHT=[[0,0],[M.bend,0],[M.crest,2],[M.fork,4],[M.hill,6],[M.down,4],[M.shops,1.5],[M.park,0],[M.pond,0],[M.mid,1],[M.west,3],[M.far,4.5],[M.back,3],[M.low,1],[M.house,0],[M.last,0],[9999,0]];
+export const POINTS=lay(CORNERS,START,HEIGHT);
+export const WIDTHS=[[0,13],[M.bend,12],[M.crest,11],[M.hill,11],[M.down,11.5],[M.shops,10.5],[M.play,11],[M.pond,10.5],[M.mid,11.5],[M.west,11],[M.far,11],[M.back,11],[M.low,11.5],[M.house,11],[M.dip,10.5],[M.home,11.5],[M.last,13]];
+export const EDGES=[];
+export const PARK=1,FOLD=2,HOUSE=3,FAN=4;
+const yAt=(x,z)=>{let b=1e9,y=0;for(const q of POINTS){const d=(q[0]-x)**2+(q[2]-z)**2;if(d<b){b=d;y=q[1]}}return y},E=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)},lp=(a,b,u)=>a+(b-a)*u;
+const dist=(p,q)=>Math.hypot(...p.map((v,k)=>v-q[k])),len=P=>{let l=0;for(let i=1;i<P.length;i++)l+=dist(P[i],P[i-1]);return l},upto=(P,f)=>{let l=0;for(let i=1;i<P.length;i++){l+=dist(P[i],P[i-1]);if(f(P[i],i))return l}return l};
+/** smooth way through [x,z] corners with radii, about 9 m between points; y(u, metres) */
+const way=(C,y)=>{const P=[C[0].slice(0,2)];for(let i=1;i<C.length-1;i++){const[x,z,r]=C[i],a=C[i-1],b=C[i+1],u=[x-a[0],z-a[1]],v=[b[0]-x,b[1]-z],lu=Math.hypot(...u),lv=Math.hypot(...v);u[0]/=lu;u[1]/=lu;v[0]/=lv;v[1]/=lv;const cr=u[0]*v[1]-u[1]*v[0],an=Math.atan2(cr,u[0]*v[0]+u[1]*v[1]),t=r*Math.tan(Math.abs(an)/2),A=[x-u[0]*t,z-u[1]*t],g=Math.sign(an),c=[A[0]-u[1]*r*g,A[1]+u[0]*r*g],o=[A[0]-c[0],A[1]-c[1]],k=Math.max(2,Math.round(Math.abs(an)*r/8));P.push(A);for(let j=1;j<=k;j++){const w=an*j/k;P.push([c[0]+o[0]*Math.cos(w)-o[1]*Math.sin(w),c[1]+o[0]*Math.sin(w)+o[1]*Math.cos(w)])}}P.push(C.at(-1).slice(0,2));
+ const F=[P[0]];for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.round(l/9));for(let k=1;k<=n;k++)F.push([lp(a[0],b[0],k/n),lp(a[1],b[1],k/n)])}
+ let L=0;const S=F.map((p,i)=>i?L+=Math.hypot(p[0]-F[i-1][0],p[1]-F[i-1][1]):0);return F.map((p,i)=>[p[0],y(S[i]/L,S[i],L,p),p[1]])};
+const tbl=T=>u=>{for(let i=1;i<T.length;i++)if(u<=T[i][0]){const a=T[i-1],b=T[i];return lp(a[1],b[1],E((u-a[0])/(b[0]-a[0])))}return T.at(-1)[1]};
+// ---- laps one and two: through the playground, up the climbing hill and down the slide
+const p0=[-133.5,-6],p1=[-322,108.6];const pk=way([p0,[-104,58,42],[-122,126,40],[-206,152,44],[-262,122.5,40],p1],(u)=>lp(yAt(...p0),yAt(...p1),u)+tbl([[0,0],[.16,0],[.46,9],[.56,9],[.8,.2],[1,0]])(u));
+// ---- lap two: the street that stands up. Round once over the roofs, off the end and home on a glider
+export const HUB=[-342,230];
+const f0=[-346,100.7],f1=[-190,350.5];const fd=(()=>{const c=[[...f0],[-405,106,38],[-405,256,44],[-292,256,44],[-292,168,42],[-380,168,42],[-380,304,54],[...f1]];return way(c,(u)=>lp(yAt(...f0),yAt(...f1),u)+tbl([[0,0],[.06,.4],[.66,38],[.76,39],[1,39]])(u))})();
+const cutAt=(P,f)=>{let i=P.findIndex(f);return i<0?P.length-1:i};
+const fOut0=Math.round(fd.length*.77);{const n=fd.length-1,y0=fd[fOut0][1],y1=yAt(...f1);for(let i=fOut0+1;i<=n;i++)fd[i][1]=lp(y0,y1,((i-fOut0)/(n-fOut0))**1.5)}
+// ---- last lap: up a ruler onto the ceiling fan, round the motor, off the far blade
+export const FC=[-195,-270],FY=18,DISC=68;/** ceiling: height of the plaster. room: x0 x1 z0 z1 and how far up the floor is */
+export const PL=-1.3,ROOM=[-600,100,-560,560],TOP=235;
+const g0=[-296,-380],g1=[-145.5,-37],fn=(()=>{const y0=yAt(...g0),y1=yAt(...g1);return way([g0,[-345,-338,44],[-345,-270,44],[-247,-270,25],[-247,-322,27],[-143,-322,40],[-143,-100,60],g1],u=>lp(y0,y1,u)+0*u)})();
+const gT=cutAt(fn,p=>p[0]>-320&&p[2]>-272),gO=fn.length-1-cutAt([...fn].reverse(),p=>p[2]<-172);{const n=fn.length-1,y0=yAt(...g0),y1=yAt(...g1);for(let i=0;i<=n;i++)fn[i][1]=i<=gT?lp(y0,FY,E((i/gT-.26)/.74)):i<=gO?FY:lp(FY,y1,((i-gO)/(n-gO))**1.4)}
+// ---- from lap two: somebody's house, in at the front door and out through the kitchen
+const h0=[-246,382],h1=[-30,358],hs=way([h0,[-200,374,60],[-104,374,70],h1],u=>0);
+export const AIR={fOut:upto(fd,(p,i)=>i==fOut0),fLen:len(fd),nTape:upto(fn,(p,i)=>i==gT),nOut:upto(fn,(p,i)=>i==gO),nLen:len(fn),kTop:0,hLen:len(hs)};
+/** last lap: the leader passing these metres sets off [the hand that stops the fan, the last bite and the morning] */
+export const CUES=[sAt(-70,-388),M.last+90];
+export const BRANCHES=[
+ {id:'park',name:'The Playground',hidden:false,lure:.5,width:7.6,wall:9,shut:[3],points:pk},
+ {id:'fold',name:'The Folded Street',hidden:false,lure:.55,width:8,wall:9.4,shut:[1,3],stack:true,flood:{pace:true,fall:12.2,low:-999,high:-999,wait:0,rise:1},points:fd,holes:[{from:AIR.fOut,to:AIR.fLen+9}],edges:[{from:AIR.fOut-7,to:AIR.fOut,side:1},{from:AIR.fOut-7,to:AIR.fOut,side:-1}]},
+ {id:'house',name:"Somebody's House",points:hs,width:5,wall:6.2,from:2},
+ {id:'fan',name:'The Ceiling Fan',hidden:false,lure:.55,width:7,wall:8.4,shut:[1,2],stack:true,flood:{pace:true,cue:0,fall:4.4,low:-999,high:-999,wait:0,rise:1},points:fn,holes:[{from:AIR.nOut,to:AIR.nLen+9}],edges:[{from:AIR.nOut-7,to:AIR.nOut,side:1},{from:AIR.nOut-7,to:AIR.nOut,side:-1}]}];

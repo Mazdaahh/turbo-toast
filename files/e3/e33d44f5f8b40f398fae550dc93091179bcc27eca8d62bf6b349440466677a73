@@ -1,0 +1,32 @@
+// Road plan of Lucky Rat Strip as a list of moves: ['s',metres] straight, ['a',degrees,radius] arc (+ = right), third/second value = zone tag.
+// Starts on the line at the origin heading -Z. The two straights marked 1 and 2 are solved in closePlan() so the lap closes.
+const RAW=[
+ ['s',66,'strip'],['a',90,34,'fountain'],['s',58,'slot'],['a',-360,31,'wheel'],['s',34,'exit'],
+ ['a',80,28,'canyon1'],['s',8],['a',-90,27,'canyon2'],['s',52,'dice'],
+ ['a',85,26,'pin1'],['s',5],['a',-95,25,'pin2'],['s',5],['a',80,26,'pin3'],['s',40,'vaultin'],
+ ['a',-110,30,'vault'],['s',42,'roof'],['a',160,26,'hairpin'],['s',58,'drop'],['a',70,32,'landing'],['s',14],
+ ['a',-46,34,'dodge1'],['s',14],['a',92,28,'show'],['s',14],['a',-46,34,'dodge2'],['s',56,'strip2'],['a',44,32,'bend1'],['s',4],['a',-88,30,'bend2'],['s',4],['a',44,32,'bend3'],['s',30,'back'],['a',-90,34,'turnS'],['s',80,'bingo'],['a',-90,40,'turnE'],['s',236,'doors'],['a',180,40,'uturn'],['s',146,'pool',2],
+ ['a',-35,40,'wig'],['a',70,40,'wig2'],['a',-35,40,'wig3'],['s',24,'bank'],['a',90,40,'last'],['s',60,'boulevard'],['s',66,'grid',1]];
+const D=Math.PI/180;
+function run(plan){let x=0,z=0,h=0,s=0;for(const m of plan){if(m[0]=='s'){x+=Math.sin(h)*m[1];z-=Math.cos(h)*m[1];s+=m[1]}else{const a=m[1]*D,c=2*m[2]*Math.sin(Math.abs(a)/2);x+=Math.sin(h+a/2)*c;z-=Math.cos(h+a/2)*c;h+=a;s+=Math.abs(a)*m[2]}}return{x,z,h,s}}
+// solve the lengths of the straights flagged 1 and 2 (linear, two unknowns)
+export function closePlan(raw=RAW){const p=raw.map(m=>[...m]),I=[1,2].map(k=>p.findIndex(m=>m[0]=='s'&&m[3]==k)),hd=i=>{let h=0;for(let j=0;j<i;j++)if(p[j][0]=='a')h+=p[j][1]*D;return[Math.sin(h),-Math.cos(h)]};
+ const e=run(p),[a,c]=hd(I[0]),[b,d]=hd(I[1]),q=a*d-b*c,u=(-e.x*d+b*e.z)/q,v=(-a*e.z+c*e.x)/q;p[I[0]][1]+=u;p[I[1]][1]+=v;return{plan:p,turn:e.h/D,end:run(p)}}
+// points every ~step metres plus the distance s at which each named move begins
+export function walk(plan,hgt,step=10){let x=0,z=0,h=0,s=0;const P=[],Z={};
+ for(const m of plan){const L=m[0]=='s'?m[1]:Math.abs(m[1])*D*m[2],n=Math.max(1,Math.round(L/step)),k=m[0]=='s'?0:Math.sign(m[1])/m[2],tag=m[0]=='s'?m[2]:m[3];if(tag)Z[tag]=[s,s+L];
+  for(let i=0;i<n;i++){P.push([x,hgt?hgt(s+i*L/n):0,z,s+i*L/n]);const d=L/n,a=h+k*d/2,c=k?2/Math.abs(k)*Math.sin(Math.abs(k)*d/2):d;x+=Math.sin(a)*c;z-=Math.cos(a)*c;h+=k*d}s+=L}
+ return{points:P,zones:Z,len:s}}
+
+const {plan,end}=closePlan(),sm=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};export const LEN=end.s;
+const flat=walk(plan,null,10);export const Z=flat.zones; // zone name -> [from,to]
+// road height: climbs round the wheel, stays on the upper casino floor, up to the terrace, then down to the strip
+export const TOP=11.6;
+const slide=x=>{x=Math.min(1,Math.max(0,x));const e=.2,k=1/(1-e);return x<e?k*x*x/(2*e):x>1-e?1-k*(1-x)*(1-x)/(2*e):k*(x-e/2)};
+export const height=s=>TOP*sm((s-Z.wheel[0]-14)/(Z.wheel[1]-Z.wheel[0]-30))+3.4*sm((s-Z.vault[0]-20)/74)-15*slide((s-Z.drop[0])/(Z.dodge1[1]+4-Z.drop[0]))+1.2*sm((s-Z.canyon1[0])/40)*(1-sm((s-Z.canyon2[0])/60));
+export const points=walk(plan,height,6).points.map(p=>p.slice(0,3));
+// exact point on the plan at distance s, lat metres to the right, plus heading
+export function spot(s,lat=0){s=((s%LEN)+LEN)%LEN;let x=0,z=0,h=0,q=0;for(const m of plan){const L=m[0]=='s'?m[1]:Math.abs(m[1])*D*m[2],d=Math.min(L,s-q);if(m[0]=='s'){x+=Math.sin(h)*d;z-=Math.cos(h)*d}else{const g=Math.sign(m[1]),a=g*d/m[2],c=2*m[2]*Math.sin(d/m[2]/2);x+=Math.sin(h+a/2)*c;z-=Math.cos(h+a/2)*c;h+=a}q+=L;if(q>=s)break}return{x:x+Math.cos(h)*lat,z:z+Math.sin(h)*lat,h,y:height(s)}}
+// smooth side road between two spots; a0/a1 = how far (deg) it peels off to the left at each end, k = handle length
+export function bridge(s0,l0,a0,s1,l1,a1,k,n=9){const A=spot(s0,l0),B=spot(s1,l1),ha=A.h-a0*D,hb=B.h+a1*D,p=[[A.x,A.z],[A.x+Math.sin(ha)*k,A.z-Math.cos(ha)*k],[B.x-Math.sin(hb)*k,B.z+Math.cos(hb)*k],[B.x,B.z]],o=[];
+ for(let i=0;i<=n;i++){const t=i/n,u=1-t,w=[u*u*u,3*u*u*t,3*u*t*t,t*t*t];o.push([w.reduce((q,c,j)=>q+c*p[j][0],0),height(s0+t*(s1-s0)),w.reduce((q,c,j)=>q+c*p[j][1],0)])}return o}

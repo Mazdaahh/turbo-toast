@@ -1,0 +1,40 @@
+// Road, fork and landmark-helper parts shared by Maple Hollow, Sundial Sands and Motherboard Mile (on top of mapkit course() and roadkit).
+import {T,ss,std,add,box,cyl,ico,bake} from '../util.js';import {roadkit,gateUp} from './roadkit.js';import {board} from './mapkit.js';
+/** smooth points through [[x,z],...] as branch points at heights from y(x,z) */
+export const way=(P,y=()=>0)=>P.map(([x,z])=>[x,y(x,z),z]);
+/** Z = zones [{s,road:[c,c],verge,kerb:[c,c],line,mat,vmat,wall:(s,i,x,q)=>points from lat x outwards}] */
+export function trio({scene,tr,X,W,Z,skipHoles=false,drop=10,lipA='#ffe9a0',lipB='#d8382e',rock=['#a86a40','#8a5030','#c08858'],lineM,cliff=false}){
+ const{strip,at}=X,RK=roadkit({scene,tr,strip,W,edgeM:lineM,wide:skipHoles}),L=tr.len,w=RK.w,wl=RK.wl;
+ const zone=s=>{let z=Z[0];for(const q of Z)if(s>=q.s)z=q;return z};
+ const profile=(P,s,i)=>{const u=P.W(s),lip=(i>>1)%2?lipA:lipB;return[[u,0],[u+.7,.03,lip],[u+.75,-1.2,rock[2]],[u+1.3,-1.3,rock[0]],[u+1.5,-drop*.55,rock[1]],[u+2.6,-drop*.58,rock[0]],[u+3,-drop,rock[1]]]};
+ /* main road, sides, lines */
+ const gone=s=>skipHoles&&tr.holes.some(h=>s>h.from+1&&s<h.to-1);
+ const roads=()=>{Z.forEach((z,k)=>{const a=z.s,b=k<Z.length-1?Z[k+1].s:L;
+   strip(tr,a,b,1,(s,i)=>{if(gone(s))return null;const u=w(s);return[[-u,0],[0,.015,z.road[(i>>1)&1]],[u,0,z.road[(i>>1)&1]]]},z.mat,{vs:z.vs||7});
+   strip(tr,a,b,1,(s,i)=>{if(gone(s))return null;const u=w(s),d=(i>>1)%2?null:z.line;return[[-u+.45,.035],[-u+.8,.035,z.line],[-.15,.05],[.15,.05,d],[u-.8,.035],[u-.45,.035,z.line]]},lineM,{small:1});
+   for(const q of[-1,1])strip(tr,a,b,q,(s,i)=>{if(gone(s))return null;const u=w(s),x=wl(s),v=z.verge[(i>>2)&1],ke=z.kerb[(i>>1)&1],col=z.road[(i>>1)&1];
+    if(RK.covered(s,q))return RK.duck(s,col,v);if(tr.dropAt(s,q))return profile(tr,s,i);
+    if(tr.open(s,q,.5))return cliff?[[u,0],[u+.8,-.02,v],[x,-.08,v],[x+.2,-.12,v],[x+.25,-1.2,v],[x-.6,-2.6,v],[x-1.6,-2.8,v]]:[[u,0],[u+.8,-.02,v],[x,-.08,v],[x+.3,-.12,v],[x+1,-.4,v],[x+3,-1.4,v],[x+5,-2.6,v]];
+    const far=tr.at(s,q*(x+3)).p,tight=tr.onBranch(far.x,far.z,1,far.y);let p=z.wall(s,i,x,q);if(tight)p=[[x+.1,p[0][1],p[0][2]],[x+.5,p[0][1],p[0][2]],[x+.55,-1,p[0][2]]];
+    return[[u,0],[u+.15,.09,ke],[u+1,.09,ke],[u+1.05,0,v],[x,0,v],...p]},z.vmat||z.mat,{cast:true,vs:7})})};
+ /* floor, walls and striped lips of a fork */
+ const fork=(B,{mat,road,verge,wall,line,vmat,lip=true,skip})=>{RK.floor(B,{mat,skip,line:lip?line:null,lipA,lipB,cols:(s,e,i)=>e?verge:road[(i>>1)&1]});
+  for(const q of[-1,1])strip(B,0,B.len,q,(s,i)=>{if(skip?.(s))return null;if(B.dropAt(s,q)){const p=B.at(s,q*B.W(s)).p,m=tr.nearMain(p.x,p.z,p.y);return m.d<tr.W(m.s)+2?null:profile(B,s,i)}return wall&&RK.free(B,s,q,.9)?wall(s,i,B.WL(s),q):null},vmat||mat,{cast:true})};
+/* whatever make() builds becomes one group of its own, so it can sink or hide later */
+ const loose=make=>{const before=new Set([...X.chunk,...X.fine].flatMap(g=>g.children)),G=new T.Group();make();for(const g of[...X.chunk,...X.fine])for(const c of g.children.filter(c=>!before.has(c)))G.add(c);const B=bake(G);scene.add(B);return B};
+ /* posts at both ends of every open edge */
+ const posts=(col,lamp,roads=[tr,...tr.branches])=>{for(const P of roads)for(const e of P.edges)for(const s of[e.from-1.5,e.to+1.5]){const g=at(s,e.side*(P.W(s)+1),{road:P});add(g,box(.6,2.8,.6),col,0,1.2,0);add(g,ico(.45,0),lamp,0,2.9,0)}};
+ /* arrow boards where the roads split, painted arrows before them */
+ const signs=(B,main,other,{post,tip,paint,bg='#3a2418',fg='#fff0d0',bg2='#7a2a20'})=>{const n=RK.nose(B),g=new T.Group();g.position.copy(n.p);g.rotation.y=n.yaw;X.room.add(g);RK.sign(g,[{text:other,side:n.side,bg:bg2,fg},{text:main,side:-n.side,bg,fg}],{post,tip});
+  const gap=tr.gaps.find(q=>q.branch==B);for(const d of[34,22])for(const k of[1,-1])RK.arrow(at(gap.from-d,k*n.side*4.6,{y:.06,yaw:-k*n.side*.3}),paint)};
+ /* gates across the mouths: a row of posts that rises when the fork closes. make(g,s). Call .set(race) every frame */
+ const gates=(B,make,step=1.7,depth=8)=>{const G=bake(RK.gate(B,make,step));scene.add(G);const shut1=!!B.shut?.includes(1)||B.from>1;
+  return{G,B,set(race){const u=race?gateUp(B,race):shut1?1:0;G.visible=u>.01;G.position.y=-(1-u)*depth;return u}}};
+ /* chevron boards in the bends */
+ const chevrons=(mat,post,skip)=>X.bends((s,q,c)=>{if(tr.dropAt(s,q)||skip?.(s))return;const o=tr.at(s,q*(wl(s)+2.4)).p;if(tr.onBranch(o.x,o.z,3,o.y))return;const g=at(s,q*(wl(s)+2.4),{yaw:-q*.55,small:1});for(const x of[-1.2,1.2])add(g,cyl(.16,.16,3.6,5),post,x,1.2,-.14);add(g,board(4,1.9,c<0),mat,0,2.9,0);add(g,box(4.3,2.2,.14),post,0,2.9,-.09)});
+ /* start banner: two pillars, a beam and the name on both faces. Returns the group */
+ const gantry=(mat,pillar,back,{h=10.4,wd=22}={})=>{const g=at(0,0),x=wl(0)+1.6;for(const q of[-1,1])add(g,box(1.8,h+5,1.8),pillar,q*x,(h+5)/2-1,0);add(g,box(2*x,1,1.2),pillar,0,h+3.4,0);add(g,box(wd+1.4,5.2,.9),back,0,h,0);for(const q of[-1,1])add(g,board(wd,4.6),mat,0,h,q*.5,0,q>0?0:Math.PI);return g};
+ /** terrain height near the road: flat under it, sinks well below beside open edges, eases out to far(x,z) */
+ const ground=(far,{near=15,span=44,sink=drop+1}={})=>(x,z,n)=>{const R=n.path?tr.branches[n.path-1]:tr,s=n.path?n.bs:n.s,b=n.y-.6,k=ss(near,near+span,n.d);let y=b+(far(x,z)-b)*k;
+  if(R.edges.length){const a=R.at(s),side=(x-a.p.x)*a.r.x+(z-a.p.z)*a.r.z<0?-1:1,d=Math.hypot(x-a.p.x,z-a.p.z);if([-6,0,6].some(o=>R.dropAt(s+o,side))&&d>R.W(s)-1.5&&d<34)y=Math.min(y,n.y-sink)}return y};
+ return{RK,roads,fork,loose,posts,signs,gates,chevrons,gantry,ground,zone,w,wl}}

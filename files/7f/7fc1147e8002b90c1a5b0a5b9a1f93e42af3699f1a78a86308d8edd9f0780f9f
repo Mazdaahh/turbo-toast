@@ -1,0 +1,31 @@
+// AURORA MOUNTAIN layout. The road is a polygon with rounded corners: edit a corner (x, z, radius) and the lap follows.
+// The start line is in the village, heading north (-z). Up the switchbacks to the summit, over the lake, then one long run down.
+import {lay} from './mapkit.js';
+export const CORNERS=[ // x, z, bend radius
+ [310,-50,44],[205,-50,31],[205,-114,31],[310,-114,32],[310,-182,34],               // village, lantern forest, switchbacks
+ [130,-182,44],[82,-130,46],[-8,-130,46],[-56,-182,44],                          // round the frozen waterfall (the old mine runs straight on)
+ [-190,-182,46],[-230,-208,56],[-412,-208,48],                                   // summit, frozen lake (the ice cave runs below it)
+ [-412,-50,90],[-446,20,90],[-412,180,64],                                        // the long run down
+ [-300,180,50],[-248,240,54],[-57,240,54],[-4,180,50],                            // the ridge (the valley road runs straight on)
+ [140,180,46],[205,276,46],[310,276,48]];                                        // gorge bridge, piste, home
+export const START=[310,160];
+// road heights: corners of a profile [metres along the lap, height], rounded off over about 80 m
+const PROFILE=[[0,0],[130,0],[300,9],[880,56],[960,60.5],[990,60.5],[1062,57],[1272,57],[1335,53],[1720,28.5],[1925,24],[2050,15],[2171,13.5],[2396,.6],[2441,0],[2530,0]];
+const raw=s=>{s=((s%2508)+2508)%2508;let k=0;while(PROFILE[k+1][0]<s)k++;const[a,u]=PROFILE[k],[b,v]=PROFILE[k+1];return u+(v-u)*(s-a)/(b-a)};
+export const HEIGHT=[...Array(361)].map((_,i)=>{let h=0;for(let d=-40;d<=40;d+=8)h+=raw(i*7+d)/11;return[i*7,h]});
+export const POINTS=lay(CORNERS,START,HEIGHT);
+// half width of the road along the lap
+export const WIDTHS=[[0,13],[90,13],[160,11],[288,10.5],[440,10.5],[500,11],[610,11.5],[680,11],[725,9.8],[812,9.8],[890,11],[960,12],[1000,12.5],[1054,12.5],[1116,14],[1212,14],[1286,12.5],[1372,12],[1458,12],[1571,12],[1661,12.5],[1716,12.5],[1767,10.5],[1815,11],[1950,11],[2005,10],[2050,12],[2085,10.5],[2166,10.5],[2226,12.5],[2310,12.5],[2396,12],[2464,13]];
+// no snowbank here: +1 right, -1 left
+export const EDGES=[{from:908,to:984,side:1},{from:1821,to:1945,side:-1},{from:2098,to:2158,side:1},{from:2098,to:2158,side:-1}];
+export const VALLEY=1,CAVE=2,FALLS=3,ICE=4; // road numbers
+export const BRANCHES=[
+ // the forest valley under the great peak. The avalanche fills it at half time; for the last lap the ploughs have cut a fast lane
+ {id:'valley',name:'Forest Valley',hidden:false,lure:.5,width:8,wall:10.8,grace:5,shut:[2],surface:'road',flood:{low:4,high:20,wait:6.5,rise:20,fall:6},
+  points:[[-338,31.6,179.4],[-314,31,177],[-288,28.8,170],[-262,24.4,162],[-238,18.8,158],[-214,13.4,162],[-190,11.2,171],[-164,11,175],[-136,11,169],[-112,10.8,159],[-86,10.9,156],[-60,12,163],[-36,14.6,172],[-14,16.3,177.5],[10,15.6,179.6]]},
+ // the ice cave runs through the mountain below the lake
+ {id:'cave',name:'Crystal Cave',hidden:false,lure:.45,width:7,wall:9.4,points:[[-158,60.1,-182],[-180,59.8,-180],[-201,59,-169],[-219,57.8,-150],[-231,56.8,-124],[-233,55.8,-92],[-241,54.8,-58],[-264,53.8,-33],[-295,53,-29],[-322,52.2,-42],[-349,51,-55],[-376,49.4,-52],[-397,47.6,-34],[-417,45.8,-16],[-430,44.2,4],[-438,42.8,24]]},
+ // Hidden: through the ice curtain into the old crystal mine
+ {id:'falls',name:'Behind the falls',width:4.4,wall:5.6,points:[[154,36,-183],[132,37.6,-186],[108,39.2,-192],[78,42.2,-196],[44,45.6,-194],[10,49.2,-196],[-24,52.6,-193],[-50,55.2,-187],[-72,56.8,-183]]},
+ // Hidden: over the thin ice, inside the lake bend
+ {id:'ice',name:'Thin ice',width:4.4,wall:5.6,points:[[-326,57,-206],[-348,57,-200],[-366,57,-187],[-379,57,-169],[-390,56,-148],[-401,54.4,-124],[-410,52.4,-98]]}];

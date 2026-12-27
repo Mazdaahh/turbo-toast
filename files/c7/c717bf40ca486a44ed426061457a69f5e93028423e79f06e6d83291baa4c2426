@@ -1,0 +1,33 @@
+// Tidies the places where hidden routes meet the main road, on every map, right after it is built:
+//  1. floor strips of a hidden route are cut cleanly at the edge of the main road instead of lying across it
+//  2. banks, rock and ground that stand inside a hidden route are pressed down below its floor
+import * as T from 'three';
+const CELL=4,key=(x,z)=>Math.floor(x/CELL)*100003+Math.floor(z/CELL);
+export function tidyLanes(scene,tr,{edge=tr.w+.8,press=true,force=false}={}){if(!tr.branches.length)return;
+ const want=new Map();for(const B of tr.branches)for(const p of B.p)for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){const k=key(p.x+i*CELL,p.z+j*CELL),l=want.get(k);if(!l)want.set(k,[B]);else if(!l.includes(B))l.push(B)}
+ const memo=new Map(),look=(R,x,z,y=null)=>{const k=R.path+'|'+x.toFixed(2)+'|'+z.toFixed(2)+(y==null?'':'|'+Math.round(y/8));let q=memo.get(k);if(!q){q=R.nearMain(x,z,y);q=R.locate(x,z,q.i);if(!R.path){q.raw=q.lat;q.wk=tr.w-tr.wa[q.i];q.lat=Math.sign(q.lat)*Math.max(0,Math.abs(q.lat)+tr.w-tr.wa[q.i])}memo.set(k,q)}return q};
+ scene.updateMatrixWorld(true);const L=[];scene.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&!o.isSkinnedMesh&&o.geometry?.attributes.position&&o.geometry.attributes.position.count<400000&&!o.userData.keepLane)L.push(o)});
+ const v=new T.Vector3(),jobs=[],floor=new Map(),lay=a=>{const x0=Math.min(a[0].x,a[1].x,a[2].x),x1=Math.max(a[0].x,a[1].x,a[2].x),z0=Math.min(a[0].z,a[1].z,a[2].z),z1=Math.max(a[0].z,a[1].z,a[2].z);if(x1-x0>90||z1-z0>90)return;for(let i=Math.floor(x0/CELL);i<=Math.floor(x1/CELL);i++)for(let j=Math.floor(z0/CELL);j<=Math.floor(z1/CELL);j++){const k=i*100003+j,l=floor.get(k);l?l.push(a):floor.set(k,[a])}};
+ for(const o of L){const mat=[].concat(o.material)[0],g0=o.geometry,P=g0.attributes.position,ix=g0.index,n=ix?ix.count:P.count,at=i=>ix?ix.getX(i):i,M=o.matrixWorld;let cut=null,out=null;const low=new Map(),pressOn=press&&mat.isMeshStandardMaterial&&!mat.transparent&&mat.map&&P.count>2400;
+  if(!g0.boundingSphere)g0.computeBoundingSphere();
+  for(let i=0;i<n;i+=3){const a=[0,1,2].map(q=>{const j=at(i+q);v.fromBufferAttribute(P,j).applyMatrix4(M);return{j,x:v.x,y:v.y,z:v.z}});const mx=(a[0].x+a[1].x+a[2].x)/3,mz=(a[0].z+a[1].z+a[2].z)/3,Bs=want.get(key(mx,mz))||want.get(key(a[0].x,a[0].z))||want.get(key(a[1].x,a[1].z))||want.get(key(a[2].x,a[2].z));if(!Bs)continue;
+   const ux=a[1].x-a[0].x,uy=a[1].y-a[0].y,uz=a[1].z-a[0].z,wx=a[2].x-a[0].x,wy=a[2].y-a[0].y,wz=a[2].z-a[0].z,nx=uy*wz-uz*wy,ny=uz*wx-ux*wz,nz=ux*wy-uy*wx,nl=Math.hypot(nx,ny,nz);if(nl<1e-7)continue;
+   let gone=false;for(const B of Bs){
+    flat:if(Math.abs(ny)/nl>.93){ // flat: floor of this route?
+     const m=a.map(p=>look(tr,p.x,p.z,p.y));if(!m.some(q=>Math.abs(q.lat)<edge-.02))break flat;const b=a.map(p=>look(B,p.x,p.z,p.y));if(b.some((q,k)=>Math.abs(q.lat)>B.wall+1||q.over&&Math.abs(q.s-(q.over>0?B.len:0))>2||Math.abs(a[k].y-q.y)>(force?1.6:.4)))break flat;
+     const same=(q,e)=>[[0,1],[1,2],[0,2]].some(([c,d])=>Math.abs(q[c].lat-q[d].lat)<e&&Math.hypot(a[c].x-a[d].x,a[c].z-a[d].z)>.7);if(!force&&(!same(b,.045)||same(m,.045)))break flat;
+     // keep only what lies outside |lat| = edge
+     const s=Math.sign(m.reduce((c,q)=>Math.abs(q.lat)>Math.abs(c)?q.lat:c,0))||1,f=m.map(q=>q.raw*s+q.wk-edge);(cut??=new Map()).set(i,a);gone=true;const poly=[];for(let k=0;k<3;k++){const c=k,d=(k+1)%3;if(f[c]>=0)poly.push([c,c,0]);if(f[c]>=0!=f[d]>=0)poly.push([c,d,f[c]/(f[c]-f[d])])}for(let k=1;k+1<poly.length;k++)(out??=[]).push([i,a,poly[0],poly[k],poly[k+1]]);break}
+    if(pressOn){ // does it stand in the way? sample the triangle
+     let bad=false;const top=Math.max(a[0].y,a[1].y,a[2].y);for(let p=0;p<=5&&!bad;p++)for(let q=0;q<=5-p&&!bad;q++){const c=p/5,d=q/5,e=1-c-d,x=a[0].x*e+a[1].x*c+a[2].x*d,y=a[0].y*e+a[1].y*c+a[2].y*d,z=a[0].z*e+a[1].z*c+a[2].z*d,l=look(B,x,z);if(!l.over&&Math.abs(l.lat)<B.w+.35&&y>l.y+.12&&y<l.y+2.7&&Math.abs(look(tr,x,z,y).lat)>edge)bad=true}
+     if(bad)for(const p of a){const l=look(B,p.x,p.z,p.y);if(p.y>l.y-.3){const k=p.x.toFixed(2)+'|'+p.y.toFixed(2)+'|'+p.z.toFixed(2);low.set(k,Math.min(low.get(k)??1e9,l.y-.3))}}}}
+   if(!force&&!gone&&Math.abs(ny)/nl>.93)lay(a)}
+  if(low.size||cut)jobs.push({o,g0,P,M,n,at,cut,out,low})}
+ // the main road looks just like the floor of a fork that runs beside it: put back every piece that would leave a hole
+ if(!force){const under=(x,y,z)=>(floor.get(key(x,z))||[]).some(([a,b,c])=>{const d=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(d)<1e-6)return false;const u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/d,w=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/d,q=1-u-w;return u>-.02&&w>-.02&&q>-.02&&Math.abs(a.y*u+b.y*w+c.y*q-y)<.6});
+  for(const J of jobs)if(J.cut)for(const[i,a]of[...J.cut]){const m=[0,1,2].map(q=>(a[0][['x','y','z'][q]]+a[1][['x','y','z'][q]]+a[2][['x','y','z'][q]])/3);if([m,...a.map(p=>[p.x*.86+m[0]*.14,p.y*.86+m[1]*.14,p.z*.86+m[2]*.14])].some(([x,y,z])=>Math.abs(look(tr,x,z,y).lat)<edge-.1&&!under(x,y,z))){J.cut.delete(i);J.out=J.out?.filter(e=>e[0]!=i);lay(a)}}}
+ for(const{o,g0,P,M,n,at,cut,out,low}of jobs){
+  if(low.size){const inv=M.clone().invert(),A=P.clone();for(let j=0;j<P.count;j++){v.fromBufferAttribute(P,j).applyMatrix4(M);const y=low.get(v.x.toFixed(2)+'|'+v.y.toFixed(2)+'|'+v.z.toFixed(2));if(y==null)continue;v.y=y;v.applyMatrix4(inv);A.setXYZ(j,v.x,v.y,v.z)}g0.setAttribute('position',A);A.needsUpdate=true}
+  if(cut?.size){const g=new T.BufferGeometry(),src=g0.attributes;for(const k in src){const S=src[k],z=S.itemSize,D=[];for(let i=0;i<n;i+=3)if(!cut.has(i))for(let q=0;q<3;q++)for(let c=0;c<z;c++)D.push(S.getComponent(at(i+q),c));if(out)for(const[,a,...t]of out)for(const[c,d,u]of t)for(let e=0;e<z;e++)D.push(S.getComponent(a[c].j,e)*(1-u)+S.getComponent(a[d].j,e)*u);g.setAttribute(k,new T.Float32BufferAttribute(D,z))}for(const k in g0.userData)g.userData[k]=g0.userData[k];o.geometry=g;g0.dispose()}
+  if(low.size||cut?.size){o.geometry.computeBoundingSphere();o.geometry.computeBoundingBox()}}
+}

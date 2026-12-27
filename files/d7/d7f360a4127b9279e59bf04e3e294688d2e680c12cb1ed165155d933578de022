@@ -1,0 +1,138 @@
+// What all casino tables share: the panel, chips and betting rail, dealer speech, the odds card, tiny digits and rat sprites.
+import { header, footer, balance, button, coin, amount, commas, text, dtext, dmeasure, measure, wrap, mix, mk, INK } from '../kit.js';
+import { C, clamp, ease, poly, disc, line, box, plate, twinkle, outlined, dither } from '../gfx.js';
+import { CHIPS, MAX_BET, MIN_BALANCE, sum } from '../../casino_logic.js';
+
+// ---------------------------------------------------------------- layout: table left 64% (or lower 72%), the 3D dealer gets the rest
+export function layout(U) {
+  const { w, h, port, safe: s } = U, L = port ? { x: 0, y: Math.floor(h * .28), w, h: h - Math.floor(h * .28), stage: { x: 0, y: 0, w, h: Math.floor(h * .28) } } : { x: 0, y: 0, w: Math.floor(w * .64), h, stage: { x: Math.floor(w * .64), y: 0, w: w - Math.floor(w * .64), h } };
+  L.l = 10 + s.l; L.r = L.x + L.w - (port ? 10 + s.r : 16); L.iw = L.r - L.l; L.b = h - 8 - s.b; L.t = port ? L.y + 10 : 44 + s.t; L.rail = L.b - 62; L.cx = (L.l + L.r) >> 1; return L;
+}
+const THEMES = { roulette: [['#138a6e', '#0c5a5c', '#0a3547'], '#5affc8'], blackjack: [['#a02a72', '#641a5c', '#2f1145'], '#ff9ad8'], derby: [['#3a55c8', '#26358e', '#181d50'], '#8fd0ff'], casino: [['#5a2a9a', '#3a1a6e', '#1b1140'], '#ffb8e8'] };
+const felts = new Map();
+function felt(theme, w, h) {
+  const k = theme + w + 'x' + h; if (felts.has(k)) return felts.get(k); if (felts.size > 8) felts.clear(); const c = mk(w, h), g = c.getContext('2d'), [f, m] = THEMES[theme]; poly(g, [0, 0, w, 0, w, h, 0, h], f);
+  g.globalAlpha = .1; dither(g, 0, 0, w, h, '#000', 2); g.globalAlpha = .09; for (let y = 26, r = 0; y < h; y += 44, r++) for (let x = r & 1 ? 48 : 20; x < w; x += 56) suit(g, ['cheese', 'heart', 'paw', 'slice'][(r * 3 + (x / 56 | 0)) % 4], x, y, 18, m);
+  g.globalAlpha = .3; for (const [i, a] of [[0, .3], [6, .2], [12, .12]]) { g.globalAlpha = a; g.fillStyle = '#05030f'; g.fillRect(0, i, w, 6); g.fillRect(0, h - 6 - i, w, 6); g.fillRect(i, 0, 6, h) } g.globalAlpha = 1; felts.set(k, c); return c;
+}
+/** Panel, rail with chasing bulbs, stage area. Call first; call top() after the table is drawn. */
+export function room(U, theme) {
+  const { g } = U, L = layout(U); U.stage = L.stage; g.drawImage(felt(theme, L.w, L.h), L.x, L.y);
+  if (U.port) { g.fillStyle = INK; g.fillRect(0, L.y - 6, L.w, 9); g.fillStyle = '#a8501c'; g.fillRect(0, L.y - 5, L.w, 6); g.fillStyle = C.sun; g.fillRect(0, L.y - 5, L.w, 2); for (let x = 8, i = 0; x < L.w; x += 16, i++) bulb(U, x, L.y - 2, i) }
+  else { const x = L.w - 5; g.fillStyle = INK; g.fillRect(x - 3, 0, 11, L.h); g.fillStyle = '#a8501c'; g.fillRect(x - 1, 0, 7, L.h); g.fillStyle = C.sun; g.fillRect(x - 1, 0, 2, L.h); for (let y = 8, i = 0; y < L.h; y += 16, i++) bulb(U, x + 3, y, i) } return L;
+}
+function bulb(U, x, y, i) { const on = U.calm ? i % 2 === 0 : (i + Math.floor(U.t * 3)) % 3 === 0; disc(U.g, x, y, 2.5, on ? '#fffbd0' : '#ffb347') }
+export function top(U, L, title) { header(U, title, { w: U.port ? U.w - 96 : L.w < 330 ? 229 : L.w - 100 }); balance(U, { x: U.port ? U.w - 14 - U.safe.r : L.w - 18 }) }
+
+// ---------------------------------------------------------------- suits
+export const SUIT_COL = { cheese: '#ef8a12', heart: '#ec2f5c', paw: '#3a2a8c', slice: '#7a3f22' };
+export function suit(g, id, cx, cy, s, col = SUIT_COL[id]) {
+  const u = s / 20, X = a => cx + a * u, Y = a => cy + a * u;
+  if (id === 'heart') { disc(g, X(-4.6), Y(-4), 5.2 * u, col); disc(g, X(4.6), Y(-4), 5.2 * u, col); poly(g, [X(-9.6), Y(-2.5), X(9.6), Y(-2.5), X(0), Y(9.5)], col) }
+  else if (id === 'paw') { disc(g, X(0), Y(4), 6.4 * u, col, 5 * u); for (const [a, b] of [[-7.6, -1.6], [-2.8, -6.6], [2.8, -6.6], [7.6, -1.6]]) disc(g, X(a), Y(b), 2.5 * u, col, 3 * u) }
+  else if (id === 'slice') { poly(g, [X(-9), Y(-4), X(-7), Y(-9), X(7), Y(-9), X(9), Y(-4), X(7), Y(-1), X(7), Y(9), X(-7), Y(9), X(-7), Y(-1)], col); g.fillStyle = '#fff2'; }
+  else { poly(g, [X(-10), Y(3), X(7), Y(-8), X(10), Y(-2), X(10), Y(8), X(-10), Y(8)], col); if (s >= 9) { const c = g.globalAlpha < .5 ? '#0003' : '#ffe9a8'; disc(g, X(3), Y(3.5), 2.4 * u, c); disc(g, X(-4), Y(5), 1.6 * u, c); if (s > 14) disc(g, X(6), Y(-2.6), 1.7 * u, c) } }
+}
+
+// ---------------------------------------------------------------- 4x7 digits for wheel pockets and chips
+const DIG = { 0: '.##.#..##..##..##..##..#.##.', 1: '..#..##...#...#...#...#..###', 2: '.##.#..#...#..#..#..#...####', 3: '###....#...#.##....#...####.', 4: '#..##..##..#####...#...#...#', 5: '#####...###....#...##..#.##.', 6: '.##.#...#...###.#..##..#.##.', 7: '####...#..#...#..#...#...#..', 8: '.##.#..##..#.##.#..##..#.##.', 9: '.##.#..##..#.###...#...#.##.' }, tinies = new Map();
+export function tiny(g, s, cx, cy, col = '#fff') { s = String(s); const k = s + col; let c = tinies.get(k); if (!c) { c = mk(s.length * 5 - 1, 7); const q = c.getContext('2d'); q.fillStyle = col;[...s].forEach((d, i) => [...(DIG[d] || '')].forEach((p, j) => { if (p === '#') q.fillRect(i * 5 + j % 4, j >> 2, 1, 1) })); tinies.set(k, c) } g.drawImage(c, Math.round(cx - c.width / 2), Math.round(cy - 3.5)) }
+
+// ---------------------------------------------------------------- chips
+const CHIP = { 1: ['#fff6df', '#cbb8e8', '#6a4ab0'], 5: ['#ff5a6a', '#b81f52', '#fff'], 25: ['#3fd68a', '#128a66', '#fff'], 100: ['#5a44d8', '#2c1c86', '#ffd23f'] }, chipArt = {};
+/** Chip seen from above, d px wide. label defaults to its value */
+export function chip(g, v, cx, cy, d = 28, label = v) {
+  const k = v + '/' + d; if (!chipArt[k]) { const c = mk(d, d + 2), q = c.getContext('2d'), r = d / 2, [a, b, m] = CHIP[v]; disc(q, r, r + 2, r, INK); disc(q, r, r, r, INK); disc(q, r, r, r - 1, b); disc(q, r, r - .5, r - 1.5, a); for (let i = 0; i < 6; i++) { const t = i * Math.PI / 3 + .52; line(q, r + Math.cos(t) * r * .7, r + Math.sin(t) * r * .7, r + Math.cos(t) * (r - 1.5), r + Math.sin(t) * (r - 1.5), Math.max(2, d * .15), m) } disc(q, r, r, r * .66, b); disc(q, r, r, r * .58, d > 20 ? [mix(a, '#ffffff', .3), a] : a); chipArt[k] = c }
+  g.drawImage(chipArt[k], Math.round(cx - d / 2), Math.round(cy - d / 2)); if (label) tiny(g, label, cx, cy, v === 1 ? '#3a1f7a' : v === 100 ? '#ffe98a' : '#fff');
+}
+const top_ = n => n >= 100 ? 100 : n >= 25 ? 25 : n >= 5 ? 5 : 1;
+/** Stack on the felt: the colour of its biggest chip, height by amount, total on top */
+export function stack(g, n, cx, cy, d = 20) { const l = n >= 200 ? 3 : n >= 50 ? 2 : n >= 10 ? 1 : 0; for (let i = 0; i <= l; i++) chip(g, top_(n), cx, cy - i * 2, d, i === l ? n : '') }
+
+// ---------------------------------------------------------------- bets on a table. Nothing leaves the balance until the round starts.
+export class Bets {
+  constructor() { this.map = {}; this.hist = []; this.last = null; this.chip = 5 }
+  get total() { return sum(this.map) }
+  /** '' or the reason it was refused */
+  add(U, id, n = this.chip) { const room = Math.min(MAX_BET - this.total, U.profile.toast - this.total); if (n > room) return MAX_BET - this.total < n ? 'limit' : 'toast'; this.map[id] = (this.map[id] || 0) + n; this.hist.push([id, n]); return '' }
+  undo() { const h = this.hist.pop(); if (!h) return; if (h[0] === '*') this.map = h[1]; else if (!(this.map[h[0]] -= h[1])) delete this.map[h[0]] }
+  clear() { if (this.total) this.hist.push(['*', this.map]); this.map = {} }
+  canRepeat(U) { return !this.total && this.last && sum(this.last) <= U.profile.toast }
+  repeat() { this.hist = [['*', {}]]; this.map = { ...this.last } }
+  /** Take the stake. The table then settles before anything is animated. */
+  commit(U) { const n = this.total; if (!n || !U.profile.bet(n)) return 0; this.last = this.map; this.map = {}; this.hist = []; U.walletHold = U.profile.toast; return n }
+}
+export const poor = (U, B) => U.profile.toast < MIN_BALANCE && !B.total;
+const REFUSE = { limit: `That is the table limit: ${MAX_BET} toast a round.`, toast: 'That is more toast than you have left.' };
+export function place(U, S, id, n) { if (poor(U, S.bets)) { U.sfx('denied'); speak(U, S.who, 'Save those crumbs! Race a little, then come back.'); return false } const r = S.bets.add(U, id, n); if (r) { U.sfx('denied'); speak(U, S.who, REFUSE[r]) } else U.sfx('chip'); return !r }
+
+/** Chip rail and the button row under it. o: {go:'SPIN', start(), chips, pick(value) -> makes a chip press do something, say} */
+export function rail(U, L, S, o) {
+  const { g } = U, B = S.bets, y = L.rail, t = B.total, gw = L.iw < 300 ? 82 : 108, chips = o.chips || CHIPS, d = 30, gap = L.iw < 300 ? 3 : 7;
+  g.globalAlpha = .45; g.fillStyle = '#05030f'; g.fillRect(L.x, y - 6, L.w - (U.port ? 0 : 8), L.b - y + 60); g.globalAlpha = 1; g.fillStyle = '#ffffff30'; g.fillRect(L.x, y - 6, L.w - (U.port ? 0 : 8), 1);
+  if (poor(U, B)) { wrap('Under 5 toast. Races hand out plenty: even last place pays!', L.iw - gw - 14).forEach((l, i) => text(g, l, L.l, y + 1 + i * 11, { c: C.cream })); button(U, 'race', L.r - gw - 4, y, gw - 4, 30, 'GO RACE', { primary: true, size: L.iw < 300 ? 12 : 14, i: 0, ok: () => leave(U, 'mode') }) }
+  else {
+    chips.forEach((v, i) => { const x = L.l + i * (d + gap), can = v <= U.profile.toast - t && v <= MAX_BET - t, sel = !o.pick && B.chip === v, s = U.hit('chip' + v, x, y, d + 2, d + 2, { label: o.pick ? `Add ${v} toast. Bet so far ${t}` : `Chip of ${v} toast${sel ? ', selected' : ''}`, quiet: true, ok() { if (o.pick) o.pick(v); else { B.chip = v; U.sfx('chip') } } }), up = Math.round(s.k * 3) + (sel ? 3 : 0); if (sel) { disc(g, x + d / 2, y + d / 2 - up, d / 2 + 3, C.sun); } if (s.focus && blink(U)) disc(g, x + d / 2, y + d / 2 - up, d / 2 + 3, '#fff'); if (!can) g.globalAlpha = .4; chip(g, v, x + d / 2, y + d / 2 - up, d); g.globalAlpha = 1 });
+    const bx = L.l + chips.length * (d + gap) + 4, room = L.r - gw - 8 - bx; text(g, 'BET', bx, y + 3, { c: C.dim }); dtext(g, String(t), bx, y + 15, { size: room < 40 ? 12 : 14, fill: t ? 'gold' : 'violet', tab: true, skew: 0 });
+    if (t) button(U, 'go', L.r - gw - 4, y, gw - 4, 30, o.go, { primary: true, size: gw < 90 ? 14 : 18, i: 0, say: `${o.go}. Bet ${t} toast`, ok: o.start }); else dead(U, L.r - gw - 4, y, gw - 4, 30, o.go, gw < 90 ? 14 : 18);
+  }
+  row(U, L, [['odds', o.odds || 'ODDS', () => openInfo(U, S)], B.hist.length && ['undo', 'UNDO', () => { B.undo(); U.sfx('chip') }], t ? ['clear', 'CLEAR', () => { B.clear(); U.sfx('chip') }] : B.canRepeat(U) && ['again', 'REBET', () => { B.repeat(); U.sfx('chip') }]]);
+}
+/** BACK plus small buttons */
+export function row(U, L, list) { footer(U, { hints: false }); let x = 12 + U.safe.l + 62 + 14; const y = U.h - 30 - U.safe.b, w = Math.min(64, Math.floor((L.r - x - 8) / 3) - 8); list.forEach(b => { if (b) button(U, b[0], x, y, w, 20, b[1], { size: w < 54 ? 10 : 12, i: 0, quiet: b[0] !== 'odds', say: b[3], ok: b[2] }); x += w + 8 }) }
+export function dead(U, x, y, w, h, s, size = 14) { plate(U.g, x, y, w, h, { s: Math.round(h * .24), fill: ['#3a3460', '#282348'], rim: '#4e4680' }); dtext(U.g, s, x + w / 2 + h * .12, y + (h - size >> 1), { size, a: .5, fill: ['#8a80b8', '#6a6098'], ow: 1, depth: 0 }) }
+export const blink = U => U.calm || Math.floor(U.t * 5) % 2 === 0;
+/** Focus frame for flat cells */
+export function ring(U, x, y, w, h) { const { g } = U; g.fillStyle = blink(U) ? '#fff' : C.sun; g.fillRect(x - 2, y - 2, w + 4, 3); g.fillRect(x - 2, y + h - 1, w + 4, 3); g.fillRect(x - 2, y, 3, h); g.fillRect(x + w - 1, y, 3, h) }
+
+// ---------------------------------------------------------------- the dealer
+const V = { text: '', t: 9, until: 0, who: '' };
+export const npc = (U, id, event, mood) => U.emit('npc', { id, event, mood, look: null });
+export function speak(U, id, s, hold) { V.text = s; V.t = 0; V.who = id; V.until = hold || 2 + s.length * .035; U.emit('npc', { id, mood: 'talk', look: null }) }
+export const hush = () => { V.t = 99 };
+export function bubble(U, L) {
+  const was = V.t < V.until; V.t += U.dt; if (V.t >= V.until) { if (was) U.emit('npc', { id: V.who, mood: 'idle', look: null }); return }
+  const { g } = U, s = L.stage, e = U.calm ? 1 : ease.back(V.t / .2) * clamp((V.until - V.t) / .12), mw = U.port ? Math.min(124, s.w * .36) : Math.min(190, s.w - 34), T = wrap(V.text, mw), tw = Math.max(...T.map(l => measure(l))), w = tw + 18, h = T.length * 12 + 11, x = Math.round(U.port ? s.w - w - 8 - U.safe.r : s.x + 10 + (s.w - 10 - w) / 2), y = U.port ? 42 + U.safe.t : 14 + U.safe.t; if (e < .3) return;
+  const H = Math.round(h * Math.min(1, e)), Y = y + Math.round((h - H) / 2) - (e > 1 ? 1 : 0), box_ = (d, c) => { g.fillStyle = c; g.fillRect(x - d + 2, Y - d, w + d * 2 - 4, H + d * 2); g.fillRect(x - d, Y - d + 2, w + d * 2, H + d * 2 - 4) }, tail = (d, c) => U.port ? poly(g, [x + 4, Y + H - 14 - d, x + 4, Y + H - 2 + d, x - 12 - d, Y + H + 4 + d], c) : poly(g, [x + w * .5 - 7 - d, Y + H - 2, x + w * .5 + 7 + d, Y + H - 2, x + w * .5 - 3, Y + H + 12 + d * 1.5], c);
+  box_(2, INK); tail(2, INK); box_(0, '#fff6df'); tail(0, '#fff6df'); g.fillStyle = '#fff'; g.fillRect(x + 2, Y, w - 4, 1); if (H < h - 2) return; let n = U.calm ? 999 : Math.floor(V.t * 60); T.forEach((l, i) => { if (n > 0) text(g, l.slice(0, n), x + 9, Y + 6 + i * 12, { c: '#2b1a5a', o: null }); n -= l.length });
+}
+const said = {}; /** Next line of a list, never the same twice in a row */
+export function pick(k, list) { let i; do i = Math.random() * list.length | 0; while (list.length > 1 && i === said[k]); said[k] = i; return list[i] }
+
+// ---------------------------------------------------------------- odds card, a modal on top of the table
+export function openInfo(U, S) { S.info = true; S.infoFrom = 'odds' }
+export function modal(U, L, draw) { // draws the table with its widgets switched off, darkened
+  const real = U.hit; U.hit = () => ({ k: 0, focus: false, hover: false, down: false }); try { draw() } finally { U.hit = real } U.g.globalAlpha = .6; U.g.fillStyle = '#0b0620'; U.g.fillRect(L.x, L.y, L.w, L.h); U.g.globalAlpha = 1;
+}
+/** rows: [name, odds, chance, back]; notes: strings */
+export function infoCard(U, L, S, { title, head, rows, notes, cols }) {
+  const { g } = U, w = Math.min(L.iw, 372), x = Math.round(L.cx - w / 2), N = notes.flatMap(n => wrap('• ' + n, w - 22)), rh = 14, h = 34 + (rows.length ? 16 + rows.length * rh : 0) + N.length * 11 + 48, y = Math.round(clamp(L.y + (L.h - h) / 2, L.y + 6, 999)), close = () => { S.info = false; U.sfx('ui_back') };
+  plate(g, x, y, w, h, { s: 0, fill: ['#33226e', '#1c1244'], rim: C.sun, rimW: 2 }); dtext(g, title, x + 12, y + 9, { size: 16, fill: 'gold' }); let Y = y + 34; const at = [12, w * .5, w * .74, w - 12].map((d, i) => cols?.[i] || d);
+  if (rows.length) { head.forEach((s, i) => text(g, s, x + at[i], Y, { c: C.cyan, a: i ? (i === 3 ? 1 : .5) : 0 })); Y += 14; rows.forEach((r, k) => { if (k % 2 === 0) { g.fillStyle = '#ffffff12'; g.fillRect(x + 5, Y - 3, w - 10, rh) } r.forEach((s, i) => text(g, s, x + at[i], Y, { c: i ? '#fff' : C.cream, a: i ? (i === 3 ? 1 : .5) : 0 })); Y += rh }) } Y += 5; N.forEach(l => { text(g, l, x + 12, Y, { c: C.cream }); Y += 11 });
+  button(U, 'close', x + w - 108, y + h - 34, 90, 24, 'GOT IT', { primary: true, i: 0, ok: close, quiet: true });
+}
+export function closeInfo(S) { if (S.info) { S.info = false; return true } }
+
+/** Result ribbon: headline and what came back. a = 0..1 entrance */
+export function ribbon(U, L, y, head, back, stake, a = 1) {
+  const { g } = U, profit = back - stake, e = U.calm ? 1 : ease.back(a), sub = back > stake ? `${commas(back)} back. You won ${commas(profit)}!` : back === stake ? `${commas(back)} back. All square.` : back > 0 ? `${commas(back)} back from ${commas(stake)}` : 'No toast back this time.', sz = dmeasure(head, { size: 20 }) > L.iw - 40 ? 14 : 20, w = Math.min(L.iw, Math.max(dmeasure(head, { size: sz }), measure(sub)) + 40), x = L.cx - w / 2 - (1 - e) * L.w; if (a <= 0) return;
+  g.save(); g.beginPath(); g.rect(L.x, L.y, L.w - (U.port ? 0 : 8), L.h); g.clip(); plate(g, x, y, w, 42, { s: 8, fill: profit > 0 ? ['#ffb84a', '#f0562f', '#a01f6a'] : [C.violet, C.indigo], rim: profit > 0 ? '#fff' : '#8f7ae6', rimW: 2 }); dtext(g, head, L.cx + 4, y + (sz === 14 ? 9 : 6), { size: sz, a: .5, fill: profit > 0 ? 'gold' : 'white' }); text(g, sub, L.cx + 3, y + 29, { a: .5, c: '#fff' }); g.restore();
+}
+export function cheer(U, L) { if (!U.calm) for (let i = 0; i < 3; i++) U.burst(L.l + L.iw * (.2 + .3 * i), L.t + 50 + (i & 1) * 30, 12) }
+/** Leave the table: money is already settled, so just let go of the frozen balance */
+export function leave(U, to = 'casino') { U.walletHold = null; hush(); U.go(to) }
+/** Whole panel as one "skip" button while something plays */
+export const skipper = (U, L, ok, label) => U.hit('skip', L.x, L.y, L.w, L.h, { label, ok, quiet: true });
+
+// ---------------------------------------------------------------- dealers in 2D for the lobby, 60x60
+const DEALER = {
+  brie: { fur: ['#fff4e2', '#e6c7a4', '#b98f72'], ear: '#ff9fb4', bg: ['#2fc79a', '#0c5a5c'], dress(g) { poly(g, [8, 60, 14, 46, 24, 42, 36, 42, 46, 46, 52, 60], ['#c02648', '#7a1236']); poly(g, [24, 42, 36, 42, 32, 60, 28, 60], '#fff'); poly(g, [23, 42, 30, 45, 37, 42, 37, 49, 30, 46, 23, 49], INK); poly(g, [14, 15, 46, 12, 49, 17, 12, 21], '#17a06e'); poly(g, [10, 20, 49, 16, 50, 18, 10, 22], '#5affb8') } },
+  gouda: { fur: ['#e0a052', '#b8702c', '#7a4220'], ear: '#ffb08a', bg: ['#c2407f', '#5a1a5c'], dress(g) { poly(g, [4, 60, 10, 46, 22, 42, 38, 42, 50, 46, 56, 60], ['#2a2a52', '#14142e']); poly(g, [22, 42, 38, 42, 33, 60, 27, 60], '#f4f0ff'); poly(g, [27, 43, 33, 43, 34, 56, 30, 60, 26, 56], '#ffb52e'); poly(g, [16, 9, 44, 9, 44, 15, 16, 15], INK); poly(g, [19, 1, 41, 1, 43, 11, 17, 11], ['#4a4a80', '#22224a']); poly(g, [18, 8, 42, 8, 42, 11, 18, 11], '#ff4a6a') } },
+  nibbles: { fur: ['#c9cede', '#98a0bc', '#646c8c'], ear: '#ffa8c0', bg: ['#4a7af0', '#26358e'], dress(g) { poly(g, [8, 60, 14, 46, 24, 42, 36, 42, 46, 46, 52, 60], ['#ffd23f', '#e0862a']); for (let i = 0; i < 5; i++) poly(g, [12 + i * 9, 46, 15 + i * 9, 45, 15 + i * 9, 60, 12 + i * 9, 60], '#a84a1c'); poly(g, [12, 15, 18, 7, 40, 6, 46, 13, 50, 17, 40, 18, 14, 19], ['#d86a3a', '#8a3420']); poly(g, [18, 9, 38, 8, 38, 10, 18, 12], '#ffa05a') } } }, dealers = {};
+export function dealer(id, size = 60) {
+  const k = id + size; if (dealers[k]) return dealers[k]; const c = mk(size, size), g = c.getContext('2d'), D = DEALER[id]; g.z = size / 60; poly(g, [0, 0, 60, 0, 60, 60, 0, 60], D.bg); g.globalAlpha = .16; for (let i = 0; i < 6; i++) poly(g, [30, 34, i * 24 - 40, -20, i * 24 - 28, -20], '#fff'); g.globalAlpha = 1; const f = D.fur, d = mk(size, size), q = d.getContext('2d'); q.z = g.z;
+  for (const s of [-1, 1]) { disc(q, 30 + s * 17, 15, 9.5, f[1]); disc(q, 30 + s * 17, 16, 6.5, D.ear) } poly(q, [22, 36, 38, 36, 40, 46, 20, 46], f[2]); disc(q, 30, 26, 16, f, 14.5); disc(q, 30, 33, 10, [f[0], f[1]], 7.5);
+  for (const s of [-1, 1]) { disc(q, 30 + s * 6.8, 24, 4.6, '#fff', 5); disc(q, 30 + s * 6.2, 25, 2.6, INK, 3); q.fillStyle = '#fff'; box(q, 30 + s * 6.2 - 1.6, 23, 1.4, 1.6); poly(q, [30 + s * 3, 18.5, 30 + s * 11, 17, 30 + s * 11, 19, 30 + s * 3, 20.5], f[2]) } disc(q, 30, 30.5, 2.8, '#ff6a8a', 2.1); q.fillStyle = INK; box(q, 26.5, 35, 7, 1); box(q, 25, 34, 1.6, 1); box(q, 33.4, 34, 1.6, 1); q.fillStyle = '#fff'; box(q, 28, 36, 2, 3); box(q, 30.4, 36, 2, 3); for (const s of [-1, 1]) for (const e of [-1, 1.5]) line(q, 30 + s * 9, 32 + e, 30 + s * 20, 31 + e * 3, .8, '#fff9'); D.dress(q); if (id === 'gouda') { disc(q, 37, 24.5, 6.2, C.sun); disc(q, 37, 24.5, 5, '#eafcff'); disc(q, 36.4, 25, 2.6, INK, 3) }
+  const o = outlined(d, 1); g.drawImage(o, -1, -1); return dealers[k] = c;
+}
+export { button, coin, amount, commas, text, dtext, dmeasure, measure, wrap, mix, mk, INK, C, clamp, ease, poly, disc, line, box, plate, twinkle, outlined, dither };

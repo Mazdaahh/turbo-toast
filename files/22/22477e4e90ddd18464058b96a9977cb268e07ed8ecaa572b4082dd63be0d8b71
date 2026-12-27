@@ -1,0 +1,62 @@
+// Step 1: pick a racer (list across the top, racer in the middle). Step 2: pick skin and ride (strips along the bottom).
+// The Garage uses the same two steps and ends on the menu instead of a race.
+import { text, dtext, wrap, mix, INK } from '../font.js';
+import { C, clamp, ease, poly } from './gfx.js';
+import { header, button, footer, balance, spinner, statBars, thumb, padlock, look, lookAt, owned, cycle, rare, fit, lines2, nameLines, dfit, coin, commas } from './kit.js';
+let garage = false, home = 'mode'; // garage: end on `home` (menu or lobby) instead of a race
+ const strips = {};
+const isOpen = (U, r) => U.profile.state('racer', r) === 'owned';
+
+/** One horizontal row of tiles that keeps the chosen one in view. o: {x,y,w,h,tw,gap,cur:index,label(it),choose(i),ok(it),draw(it,x,y,w,h,sel,s)} */
+function strip(U, key, L, o) {
+  const { g } = U, gap = o.gap ?? 6, step = o.tw + gap, n = Math.min(L.length, Math.max(1, Math.floor((o.w + gap) / step))), first = clamp(o.cur - (n >> 1), 0, L.length - n), used = n * step - gap, x0 = Math.round(o.x + (o.w - used) / 2), S = strips[key] ||= { off: first };
+  S.off += (first - S.off) * Math.min(1, U.dt * 14); if (U.st < .05) S.off = first; const go = i => { if (i < 0 || i >= L.length) return false; o.choose(i); U.redraw?.(); U.setFocus(key + '_' + i, true) };
+  g.save(); g.beginPath(); g.rect(x0 - 4, o.y - 8, used + 8, o.h + 14); g.clip();
+  for (let i = Math.max(0, first - 1); i < Math.min(L.length, first + n + 1); i++) {
+    const it = L[i], inside = i >= first && i < first + n, sel = i === o.cur, X = Math.round(x0 + (i - S.off) * step), s = inside ? U.hit(key + '_' + i, x0 + (i - first) * step, o.y, o.tw, o.h, { label: o.label(it), left: () => go(i - 1), right: () => go(i + 1), onFocus: () => { if (i !== o.cur) o.choose(i) }, pick: () => o.choose(i), picked: sel, ok: () => o.ok(it) }) : {};
+    const k = U.spring(key + 's' + i, sel), Y = Math.round(o.y + (1 - U.enter(i - first + 1)) * (o.from ?? 60) - k * 3 + (s.down ? 2 : 0)), q = sel ? 2 : 1; g.fillStyle = INK; g.fillRect(X - 2, Y - 2, o.tw + 4, o.h + 5); g.fillStyle = sel ? (s.focus && Math.floor(U.t * 5) % 2 ? '#fff' : C.sun) : s.focus || s.hover ? '#fff' : '#6a55c8'; g.fillRect(X, Y, o.tw, o.h); g.save(); g.beginPath(); g.rect(X + q, Y + q, o.tw - q * 2, o.h - q * 2); g.clip(); o.draw(it, X + q, Y + q, o.tw - q * 2, o.h - q * 2, sel, s); g.restore();
+  }
+  g.restore(); const m = o.y + (o.h >> 1) - 4; if (first > 0) text(g, '◄', x0 - 13, m, { c: C.sun }); if (first + n < L.length) text(g, '►', x0 + used + 6, m, { c: C.sun });
+}
+const shade = (g, w, y, h) => { for (let i = 0; i < 4; i++) { g.globalAlpha = .28; g.fillStyle = '#150c34'; g.fillRect(0, y + i * 7, w, h - y - i * 7) } g.globalAlpha = 1 };
+const fill = (g, x, y, w, h, f) => poly(g, [x, y, x + w, y, x + w, y + h, x, y + h], f);
+
+const racer = {
+  title: 'Choose your racer', def: U => 'r_' + Math.max(0, U.racers.findIndex(r => r.id === U.view?.racer)), back: U => U.go(garage ? home : 'mode'), enter: U => { garage = false; home = 'mode'; lookAt(U, U.sel.racer) },
+  draw(U) {
+    const { g, w, h, port, racers } = U, P = U.profile, id = U.view.racer, R = U.racer(id), open = isOpen(U, id), sl = U.safe.l, sr = U.safe.r, sb = U.safe.b, cur = racers.findIndex(r => r.id === id);
+    const next = () => { if (!open) { U.sfx('denied'); return } U.sel.racer = id; U.go('gear') }, py = h - (port ? 214 : 116) - sb; shade(g, w, py, h); if (!port) shade(g, w, h + 1, h);
+    g.globalAlpha = .5; g.fillStyle = '#150c34'; g.fillRect(0, 0, w, port ? 108 : 100); g.globalAlpha = 1; header(U, garage && home === 'mode' ? 'GARAGE' : 'PICK A RACER', { w: port ? w - 120 : w - 130 }); balance(U);
+    const W = w - 28 - sl - sr, tw = port ? 58 : Math.max(38, Math.min(62, Math.floor((W - racers.length * 6) / racers.length)));
+    strip(U, 'r', racers, { x: 14 + sl, y: 46, w: W, h: port ? 54 : 46, tw, cur, from: -60, label: r => `${r.name}, ${isOpen(U, r.id) ? r.tag : 'locked. ' + P.lockText('racer', r.id)}`, choose: i => { const r = racers[i]; if (isOpen(U, r.id)) U.sel.racer = r.id; U.pickT = 0; lookAt(U, r.id) }, ok: next,
+      draw(r, x, y, cw, ch, sel) { const o = isOpen(U, r.id); fill(g, x, y, cw, ch, !o ? ['#5a4a98', '#33266e'] : sel ? [mix(r.color, '#ffffff', .45), r.color, mix(r.color, INK, .4)] : [mix(r.color, INK, .2), mix(r.color, INK, .65)]); const S = Math.min(cw, ch) - 1, bob = sel && o && !U.calm ? Math.round(Math.abs(Math.sin(U.t * 5)) * -2) : 0; thumb(U, 'racer', r, x + (cw - S) / 2, y + ch - S + bob, S, { dark: !o }); if (!o) padlock(g, x + cw - 13, y + 3) } });
+    U.pickT = (U.pickT ?? 9) + U.dt; const p = ease.out(U.pickT / .18), cx = w / 2, dy = (1 - p) * 10; const lx = 18 + sl, sw = Math.floor(w * .36), nm = open ? R.name : '???', nst = { size: 26, ow: 3, depth: 3, fill: [mix(R.accent || '#fff', '#ffffff', .75), R.accent || '#fff'] }; if (port) dtext(g, nm, cx, py + 2 + dy, { ...nst, a: .5 }); else dfit(g, nm, lx + (1 - p) * -14, py + 5, w - sw - sr - 14 - lx, nst); // the name has the whole left side to itself, stats sit on the right
+    if (open) {
+      const y = py + 38; if (port) { text(g, R.tag, cx, y, { a: .5, c: C.sun }); wrap(R.bio || '', w - 40).slice(0, 2).forEach((l, i) => text(g, l, cx, y + 16 + i * 12, { a: .5, c: C.cream })); statBars(U, 18 + sl, y + 50, w - 36, R.stats, U.catalog.item('vehicle', P.equipped(id).vehicle)?.stats, { cols: 2, row: 15 }) }
+      else { text(g, R.tag, lx, py + 38, { c: C.sun }); wrap(R.bio || '', sw).slice(0, 2).forEach((l, i) => text(g, l, lx, py + 51 + i * 11, { c: C.cream })); statBars(U, w - sw - sr + 6, py + 14, sw - 18, R.stats, U.catalog.item('vehicle', P.equipped(id).vehicle)?.stats, { row: 13 }) }
+    } else { const q = port ? cx - 52 : lx; padlock(g, q, py + 36); text(g, 'LOCKED RACER', q + 16, py + 39, { c: C.sun }); wrap('To unlock: ' + P.lockText('racer', id), port ? w - 60 : w * .6).slice(0, 2).forEach((l, i) => text(g, l, port ? cx : lx, py + 55 + i * 11, { a: port ? .5 : 0, c: C.cream })) }
+    const bw = 130; button(U, 'choose', port ? w - bw - 18 : cx - bw / 2, h - 32 - sb, bw, 25, open ? 'NEXT' : 'LOCKED', { primary: open, size: 16, i: 4, quiet: !open, say: open ? `Next, skin and ride for ${R.name}` : 'Locked', ok: next }); footer(U, { hints: false }); U.stage = { x: 0, y: port ? 110 : 98, w, h: py - (port ? 114 : 90) };
+  },
+};
+
+const order = { owned: 0, sale: 1, locked: 2 };
+const gear = {
+  title: U => `Skin and ride for ${U.racer(U.sel.racer).name}`, def: () => 'choose', back: U => U.go(garage ? home === 'lobby' ? 'lobbyracer' : 'garage' : 'racer'), enter: U => lookAt(U, U.sel.racer),
+  draw(U) {
+    const { g, w, h, port } = U, P = U.profile, CT = U.catalog, V = U.view, id = U.sel.racer, R = U.racer(id), sl = U.safe.l, sr = U.safe.r, sb = U.safe.b, st = i => P.state(i.kind, i.id), W = w - 44 - sl - sr, x = 22 + sl;
+    const skins = CT.ITEMS.filter(i => i.kind === 'skin' && i.racer === id), rides = CT.ITEMS.filter(i => i.kind === 'vehicle').sort((a, b) => order[st(a)] - order[st(b)]), sk = skins.find(s => s.sid === V.skin) || skins[0], ve = rides.find(v => v.id === V.vehicle) || rides[0], tr = CT.item('trail', V.trail), gl = CT.item('glider', V.glider || P.glider);
+    const next = () => { if (garage) { U.sfx('equip'); U.go(home) } else U.go(U.sel.mode === 'cup' ? 'cups' : 'track') }, top = h - (port ? 316 : 172) - sb; shade(g, w, top, h); header(U, 'SKIN + RIDE', { w: w - 130 }); balance(U);
+    const choose = (it, k) => { if (st(it) === 'owned') P.equip(id, k === 'skin' ? { skin: it.sid } : { vehicle: it.id }); look(U, { [k]: k === 'skin' ? it.sid : it.id, focus: k }) }, ok = it => { const s = st(it); if (s === 'owned') next(); else if (s === 'sale') U.go('diner', { item: it }); else U.sfx('denied') };
+    const tile = k => (it, X, Y, cw, ch, sel) => { const s = st(it), c = rare(U, it.rarity).color, S = ch - (s !== 'sale' && lines2(it.name, cw - 4).length > 1 ? 20 : 11); const NL = s === 'sale' ? [''] : lines2(it.name, cw - 4), bh = 3 + NL.length * 9; fill(g, X, Y, cw, ch, s === 'owned' ? [mix(c, '#ffffff', sel ? .35 : 0), mix(c, INK, sel ? .25 : .6)] : [mix(c, INK, .55), mix(c, INK, .82)]); g.globalAlpha = s === 'owned' ? 1 : .6; thumb(U, k, it, X + (cw - S) / 2, Y, S); g.globalAlpha = .8; g.fillStyle = INK; g.fillRect(X, Y + ch - bh, cw, bh); g.globalAlpha = 1; if (s === 'sale') { const t = commas(it.price); coin(g, X + cw / 2 - 17, Y + ch - 13, 13); text(g, t, X + cw / 2 - 2, Y + ch - 10, { c: C.sun }) } else { if (s === 'locked') padlock(g, X + cw - 13, Y + 3); nameLines(g, NL, X + cw / 2, Y + ch - bh + 2, { c: sel ? C.sun : s === 'locked' ? C.dim : C.cream }) } };
+    const say = it => { const s = st(it); return `${it.name}. ${s === 'owned' ? 'Owned' : s === 'sale' ? it.price + ' toast at The Diner' : 'Locked. ' + P.lockText(it.kind, it.id)}` }, th = port ? 58 : 54, y1 = port ? h - 236 - sb : h - 160 - sb, y2 = port ? h - 158 - sb : h - 95 - sb;
+    strip(U, 'k', skins, { x, y: y1, w: W, h: th, tw: port ? 58 : 92, cur: Math.max(0, skins.indexOf(sk)), label: say, choose: i => choose(skins[i], 'skin'), ok, draw: tile('skin') });
+    strip(U, 'v', rides, { x, y: y2, w: W, h: th, tw: port ? 58 : 70, cur: Math.max(0, rides.indexOf(ve)), label: say, choose: i => choose(rides[i], 'vehicle'), ok, draw: tile('vehicle') });
+    // what is highlighted, and how to get it
+    const f = V.focus === 'skin' ? sk : V.focus === 'glider' && gl ? gl : ve, s = st(f), note = s === 'owned' ? (f.kind !== 'skin' ? f.blurb || 'Kart' : rare(U, f.rarity).name + ' skin') : s === 'sale' ? 'Press again to buy at The Diner' : P.lockText(f.kind, f.id), col = s === 'owned' ? C.cream : s === 'sale' ? C.mint : C.sun, step = d => { const n = cycle(owned(U, 'trail'), q => q === tr, d); if (n) { P.setTrail(n.id); look(U, { trail: n.id, focus: 'trail' }) } }, trail = (X, Y, ww) => spinner(U, 'trail', X, Y, ww, 20, { label: 'Trail', value: tr?.name || '', color: rare(U, tr?.rarity || 0).color, step, art: (a, b, z) => tr && thumb(U, 'trail', tr, a, b, z) }), glide = (X, Y, ww) => spinner(U, 'glider', X, Y, ww, 20, { label: 'Glider', value: gl?.name || '', color: rare(U, gl?.rarity || 0).color, step: d => { const n = cycle(owned(U, 'glider'), q => q === gl, d); if (n) { P.setGlider(n.id); look(U, { glider: n.id, focus: 'glider' }) } }, art: (a, b, z) => gl && thumb(U, 'glider', gl, a, b, z) });
+    if (port) { dfit(g, f.name, x - 6, top + 6, w - 40, { size: 16, fill: 'gold' }); text(g, fit(note, w - 40), x - 6, top + 26, { c: col }); statBars(U, x - 6, top + 42, w - 32, R.stats, ve.stats, { cols: 2, row: 11 }); trail(x - 6, h - 84 - sb, (w - 38) / 2 | 0); glide(x + (w - 38) / 2 | 0, h - 84 - sb, (w - 38) / 2 | 0) }
+    else { const cw = Math.min(196, Math.floor(w * .29)); g.globalAlpha = .5; fill(g, 8 + sl, 44, cw + 20, 106, '#150c34'); fill(g, w - cw - 26 - sr, 44, cw + 18, 134, '#150c34'); g.globalAlpha = 1; dfit(g, R.name, 18 + sl, 50, cw, { size: 18, fill: [mix(R.accent, '#ffffff', .75), R.accent] }); statBars(U, 18 + sl, 78, cw, R.stats, ve.stats, { row: 14 }); const X = w - cw - 16 - sr; dfit(g, f.name, X, 50, cw, { size: 16, fill: 'gold' }); wrap(note, cw).slice(0, 4).forEach((l, i) => text(g, l, X, 74 + i * 12, { c: col })); trail(X, 126, cw); glide(X, 151, cw) }
+    const bw = 130; button(U, 'choose', port ? w - bw - 18 : w / 2 - bw / 2, h - 32 - sb, bw, 25, garage ? 'DONE' : 'NEXT', { primary: true, size: 16, i: 4, ok: next }); footer(U, { hints: false }); { const cw = port ? 0 : Math.min(196, Math.floor(w * .29)); U.stage = { x: cw + 10, y: 40, w: w - cw * 2 - 20, h: top - 42 } }
+  },
+};
+export const lobbyGear = U => { garage = true; home = 'lobby'; U.go('gear') };
+export const PICK_SCREENS = { racer, gear, garage: { ...racer, title: 'Garage. Choose a racer', enter: U => { garage = true; home = 'mode'; lookAt(U, U.sel.racer) } }, lobbyracer: { ...racer, title: 'Choose your racer', enter: U => { garage = true; home = 'lobby'; lookAt(U, U.sel.racer) } } };

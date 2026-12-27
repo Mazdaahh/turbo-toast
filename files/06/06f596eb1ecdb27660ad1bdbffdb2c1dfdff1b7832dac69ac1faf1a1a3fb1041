@@ -1,0 +1,30 @@
+// MAPLE HOLLOW course: corners (x, z, radius); start line at z=0 heading north (-z) at the pumpkin tower
+import {lay} from './mapkit.js';import {way} from './trio_kit.js';
+export const WORLD=[600,-118],RING=58;                                  // the World Tree: the road climbs a turn and a half round its trunk
+const [cx,cz]=WORLD,Q=RING;
+export const CORNERS=[[0,-180,36],[-80,-180,34],[-80,-290,38],[60,-290,32],[60,-405,30],[175,-405,30],[175,-325,30],[420,-325,45],
+ [420,cz-Q,34],[cx+Q,cz-Q,Q],[cx+Q,cz+Q,Q],[cx-Q,cz+Q,Q],[cx-Q,cz-Q,Q],[cx+Q,cz-Q,Q],[cx+Q,cz+Q,Q],
+ [420,cz+Q,32],[420,150,45],[290,150,34],[290,70,34],[180,70,34],[180,225,40],[0,225,40]];
+export const START=[0,0],TOP=50;
+const flat=[];{let q=lay(CORNERS,START,[[0,0],[9999,0]]),s=0;q.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-q[i-1][0],p[2]-q[i-1][2]);flat.push([p[0],p[2],s])})}
+export const sAt=(x,z,s0=0)=>{let b=1e9,r=0;for(const q of flat)if(q[2]>=s0){const d=Math.hypot(q[0]-x,q[1]-z);if(d<b){b=d;r=q[2]}}return r};
+const S={bridge:sAt(454,cz-Q),climb:sAt(cx-30,cz-Q)};S.bridge2=S.bridge+62;S.leap=sAt(cx-24,cz+Q,S.climb+430);S.land=sAt(458,cz+Q,S.leap);S.rim=sAt(420,-10,S.land);
+export const MARKS=S;
+/** the old lap had its last bends at other metres: everything behind the World Tree has moved up by this much */
+export const D=sAt(355,150,S.land)-1554;
+const HEIGHT=[[0,0],[140,0],[420,6],[600,8],[900,7],[S.climb,8],[S.leap-30,TOP],[S.leap,TOP],[S.land,3],[S.rim,1.5],[1420+D,1],[1520+D,0],[9999,0]];
+export const POINTS=lay(CORNERS,START,HEIGHT),HOLES=[[S.leap,S.land]];
+export const WIDTHS=[[0,12.5],[90,11],[180,12],[300,10],[500,9],[620,11],[700,10],[800,9],[900,9],[1000,10],[S.bridge,10],[S.climb,10.5],[S.leap-50,10.5],[S.leap,12.5],[S.land,12.5],[S.rim,10],[1420+D,11],[1600+D,9.5],[1800+D,10],[1950+D,9],[2100+D,11],[2300+D,12.5]];
+export const EDGES=[{from:575,to:645,side:-1},{from:S.climb+150,to:S.climb+215,side:-1},{from:S.climb+360,to:S.climb+430,side:-1},{from:S.leap-60,to:S.leap,side:-1},{from:1385+D,to:1455+D,side:-1},{from:1945+D,to:2040+D,side:-1}];
+export const DAM=1,RIVER=2,LOG=3;
+const yAt=(x,z)=>{let b=1e9,y=0;for(const q of POINTS){if(q[1]>9)continue;const d=(q[0]-x)**2+(q[2]-z)**2;if(d<b){b=d;y=q[1]}}return y};
+const ramp=P=>{const a=yAt(...P[0]),z=yAt(...P.at(-1));return P.map(([x,y],i)=>[x,a+(z-a)*i/(P.length-1),y])};
+export const BRANCHES=[
+ // over the top of the beavers' dam: opens when they stop the river at half time, falls away when the dam bursts
+ {id:'dam',name:'The Beaver Dam',hidden:false,lure:.5,width:6.8,wall:8.8,shut:[1,3],grace:5,crumble:16,edges:[{from:105,to:195,side:1},{from:105,to:195,side:-1}],
+  points:ramp([[0,-128],[0,-150],[1,-180],[12,-212],[42,-232],[90,-234],[120,-256],[118,-290],[92,-312],[68,-327],[60,-342],[60,-362]])},
+ // the log ride down the river. Dry mud while the dam holds it back
+ {id:'river',name:'The Log River',hidden:false,lure:.55,width:7,wall:9,shut:[2],grace:5,
+  points:ramp([[420,-34],[420,-12],[414,14],[396,34],[368,40],[344,26],[322,6],[294,0],[266,10],[242,30],[214,40],[186,32],[160,38],[142,60],[141,90],[152,116],[170,138],[180,160],[180,182]])},
+ // Hidden route: the hollow log that fell across the inside of the lantern bend. It opens on lap 2
+ {id:'log',name:'The Hollow Log',points:ramp([[352,150],[322,150],[292,153],[255,163],[222,181],[195,199],[168,212],[140,224],[116,225]]),width:4.6,wall:5.8,from:2}];

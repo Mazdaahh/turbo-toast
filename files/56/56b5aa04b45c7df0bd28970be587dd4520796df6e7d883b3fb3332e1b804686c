@@ -1,0 +1,2 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('server', { state: () => ipcRenderer.invoke('state'), do: (n, v) => ipcRenderer.invoke('do', n, v) });

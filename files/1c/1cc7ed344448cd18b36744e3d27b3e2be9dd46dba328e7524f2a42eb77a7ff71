@@ -1,0 +1,35 @@
+// On-screen race controls. Left: steering pad that appears under the thumb and can slide. Right: DRIFT, ITEM, BRAKE, LOOK.
+import { text, dtext, INK, FILLS } from '../font.js';
+import { C, clamp, disc, poly, icon } from './gfx.js';
+export function makeTouch(U) {
+  const st = { active: matchMedia('(pointer: coarse)').matches, steer: 0, gas: false, brake: false, drift: false, item: false, look: false }, ptr = new Map(), hold = {}, REACH = 42;
+  let pad = null;
+  const flip = () => U.values.touch === 'left', layout = () => {
+    const { w, h, safe: s } = U, k = U.port ? 1 : 0, L = Math.max(10, s.l + 4), R = Math.max(10, s.r + 4), B = Math.max(10, s.b + 6), X = v => flip() ? L + v : w - R - v, up = k ? 40 : 0;
+    return { drift: { x: X(44), y: h - B - 44 - up, r: 42 }, item: { x: X(52), y: h - B - 128 - up, r: 32 }, brake: { x: X(120), y: h - B - 28 - up, r: 26 }, look: { x: X(118), y: h - B - 86 - up, r: 19 }, pad: { x: flip() ? w - R - 74 : L + 74, y: h - B - 50 - up } };
+  };
+  const set = (k, v) => { if (v) { st[k] = true; hold[k] = 2 } else if (hold[k]) hold[k + '-'] = true; else st[k] = false };
+  const T = {
+    state: st, layout,
+    down(id, x, y) {
+      const L = layout(); let b = null, bd = 1e9; for (const k of ['drift', 'item', 'brake', 'look']) { const d = Math.hypot(x - L[k].x, y - L[k].y) - L[k].r; if (d < 12 && d < bd) { b = k; bd = d } }
+      if (b) { ptr.set(id, b); set(b, true); return true }
+      if ((flip() ? x > U.w * .5 : x < U.w * .5) && y > U.h * .4 && !pad) { const cx = clamp(x, U.safe.l + 60, U.w - U.safe.r - 60); pad = { id, x: cx, y: clamp(y, 0, U.h - 34) }; ptr.set(id, 'pad'); st.steer = clamp((x - cx) / REACH, -1, 1); return true } return false
+    },
+    move(id, x) { const k = ptr.get(id); if (!k) return false; if (k === 'pad') { let d = x - pad.x; if (Math.abs(d) > REACH + 16) { pad.x += d - Math.sign(d) * (REACH + 16); d = x - pad.x } const a = Math.abs(d) < 4 ? 0 : d; st.steer = clamp(a / REACH, -1, 1) } return true },
+    up(id) { const k = ptr.get(id); if (!k) return false; ptr.delete(id); if (k === 'pad') { pad = null; st.steer = 0 } else if (![...ptr.values()].includes(k)) set(k, false); return true },
+    release() { ptr.clear(); pad = null; st.steer = 0; for (const k of ['drift', 'item', 'brake', 'look']) { st[k] = false; delete hold[k]; delete hold[k + '-'] } },
+    /** quick taps stay visible to the game for two frames */
+    tick() { st.gas = st.active && U.name === 'race' && !st.brake; for (const k of ['drift', 'item', 'brake', 'look']) if (hold[k] && !--hold[k]) { delete hold[k]; if (hold[k + '-']) { delete hold[k + '-']; st[k] = false } } },
+    draw(g, hud) {
+      if (!st.active || U.name !== 'race') return; const L = layout(), btn = (k, fill, draw) => { const b = L[k], on = st[k], r = b.r - (on ? 2 : 0), y = b.y + (on ? 2 : 0); g.globalAlpha = on ? .95 : .62; disc(g, b.x, b.y + 3, b.r + 2, INK); disc(g, b.x, y, r + 2, INK); disc(g, b.x, y, r, on ? '#ffffff' : C.cream); disc(g, b.x, y, r - 2, on ? FILLS.gold : fill); g.globalAlpha = on ? 1 : .92; draw(b.x, y, on); g.globalAlpha = 1 };
+      btn('drift', ['#ff8ac4', '#ff3d8f', '#a81a86'], (x, y) => { for (const [i, dx] of [[0, -16], [1, -4], [2, 8]]) poly(g, [x + dx, y - 20, x + dx + 6, y - 20, x + dx + 12, y - 13, x + dx + 6, y - 6, x + dx, y - 6, x + dx + 6, y - 13], i === 2 ? C.sun : '#fff'); dtext(g, 'DRIFT', x, y + 1, { size: 14, a: .5 }) });
+      btn('item', ['#7fe9ff', '#2a8cff', '#2b2f9a'], (x, y) => { if (hud.item && !hud.rolling) g.drawImage(icon(hud.item), x - 18, y - 21); else dtext(g, '?', x, y - 15, { size: 16, a: .5 }); text(g, 'ITEM', x, y + 16, { a: .5 }) });
+      btn('brake', ['#ffb060', '#ff4a4a', '#a01a4a'], (x, y) => text(g, 'BRAKE', x, y - 4, { a: .5 })); btn('look', ['#6a55c8', '#3a2d78'], (x, y) => { poly(g, [x - 9, y - 6, x + 9, y - 6, x, y + 2], '#fff'); poly(g, [x - 9, y + 1, x + 9, y + 1, x, y + 9], '#fff') });
+      const p = pad || L.pad, k = st.steer * REACH; g.globalAlpha = pad ? .8 : .5; poly(g, [p.x - 64, p.y, p.x - 48, p.y - 22, p.x + 48, p.y - 22, p.x + 64, p.y, p.x + 48, p.y + 22, p.x - 48, p.y + 22], INK); poly(g, [p.x - 60, p.y, p.x - 46, p.y - 19, p.x + 46, p.y - 19, p.x + 60, p.y, p.x + 46, p.y + 19, p.x - 46, p.y + 19], ['#5a48b8', '#2b2160']);
+      g.globalAlpha = pad ? 1 : .8; poly(g, [p.x - 52, p.y, p.x - 42, p.y - 8, p.x - 42, p.y + 8], st.steer < -.1 ? C.sun : '#fff'); poly(g, [p.x + 52, p.y, p.x + 42, p.y - 8, p.x + 42, p.y + 8], st.steer > .1 ? C.sun : '#fff');
+      disc(g, p.x + k, p.y, 22, INK); disc(g, p.x + k, p.y, 20, '#fff'); disc(g, p.x + k, p.y, 18, FILLS.gold); g.fillStyle = '#c8501a'; for (const d of [-5, 0, 5]) g.fillRect(Math.round(p.x + k + d) - 1, Math.round(p.y) - 6, 2, 12); g.globalAlpha = 1;
+    },
+  };
+  return T;
+}

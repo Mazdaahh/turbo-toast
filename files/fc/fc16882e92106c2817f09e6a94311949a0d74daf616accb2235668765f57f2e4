@@ -1,0 +1,105 @@
+// ALI: a wobbling column of see-through jelly with a glowing core and eyes on stalks. Drives a flying saucer that lost the flying part.
+import {T} from '../util.js';
+import {rings,M,hull,lathe,tube,blob,torus,cyl,cone,bev,ext,box} from './sculpt.js';
+import {px,oval,curve,ring,line,num,eye,FACE} from './paint.js';
+import {both,mix,wheels,steering,arms,cockpit,light,lamp} from './kit.js';
+import {Spring} from './rig.js';import {tricorn,patch,shell,emblem} from './pirate.js';
+const PAL={TOP:'#1fdcb8',BOT:'#6a3dff',CORE:'#ffe14a',CORE2:'#ff5ac8',EYE:'#fffdf4',IRIS:'#ff3fa8',LIP:'#241464',SUIT:'#ffffff'};
+const KPAL={HULL:'#e4e2f4',UNDER:'#8a7cc4',TRIM:'#ff3fa8',GLOW:'#7dffb0',GLOW2:'#ffd23e',SEAT:'#3a2a78',TYRE:'#2a2250'};
+const pal=o=>({...PAL,...o.s?.pal});
+export const info={id:'ali',name:'Zibble',tag:'Udderly Abducted',color:'#19d8b4',accent:'#8a5cff',stats:{speed:3,accel:4,handling:5,weight:1},bio:'Came in peace. Stayed for the snacks. 94% wobble.'};
+/* ---- fake translucency: bright edges, deeper middle, and a core that is drawn through the skin with real parallax ---- */
+const jelly=mat=>{const f=mat.onBeforeCompile;mat.onBeforeCompile=s=>{f(s);s.fragmentShader=s.fragmentShader.replace('totalEmissiveRadiance+=diffuseColor.rgb*e;',`totalEmissiveRadiance+=diffuseColor.rgb*e;
+if(abs(vMat.w-4.)<.1||abs(vMat.w-1.)<.1){float fz=clamp(dot(normalize(vViewPosition),normal),0.,1.);totalEmissiveRadiance+=diffuseColor.rgb*(.03+.5*pow(1.-fz,1.8));}`)};mat.customProgramCacheKey=()=>'racer2jelly'};
+const coreMats={},coreGeo={};
+function core(kind,A,B){const key=kind+A+B;if(!coreMats[key]){coreMats[key]=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{a:{value:new T.Color(A)},b:{value:new T.Color(B)}},
+  vertexShader:`attribute float w;varying float f;varying float k;void main(){k=w;vec4 p=modelViewMatrix*vec4(position,1.);vec3 n=normalize(normalMatrix*normal);f=max(0.,dot(n,normalize(-p.xyz)));gl_Position=projectionMatrix*p;vec4 q=projectionMatrix*(p+vec4(0.,0.,.4,0.));gl_Position.z=q.z/q.w*gl_Position.w;}`,
+  fragmentShader:`uniform vec3 a,b;varying float f;varying float k;void main(){vec3 c=mix(a,b,k);gl_FragColor=vec4(mix(c*.95,mix(c,vec3(1.),.55)*1.5,f*f*f)*(k>.5?.85:1.),smoothstep(.0,.65,f)*.92);}`});}
+ if(!coreGeo[kind]){const P=[],N=[],W=[],add=(x,y,z,r,w,seg=10)=>{const g=new T.SphereGeometry(r,seg,seg*.7|0).toNonIndexed();for(let i=0;i<g.attributes.position.count;i++){const n=g.attributes.normal;P.push(g.attributes.position.getX(i)+x,g.attributes.position.getY(i)+y,g.attributes.position.getZ(i)+z);N.push(n.getX(i),n.getY(i),n.getZ(i));W.push(w)}};
+  if(kind=='lava')[[0,.0,0,.12,0],[.07,.2,.03,.08,0],[-.08,.32,-.03,.1,1],[.02,-.16,.02,.09,1],[.05,.45,0,.055,0]].forEach(p=>add(...p));
+  else if(kind=='fruit')[[.13,.02,.05,.065,0],[-.12,.12,.06,.06,1],[.02,.26,-.1,.07,0],[-.1,-.1,-.08,.055,1],[.1,.36,.04,.05,1],[-.05,.38,.02,.045,0],[.0,.06,-.15,.05,1],[.14,.2,-.05,.05,1]].forEach(p=>add(...p,8));
+  else{add(0,0,0,.115,0,12);[[.19,.05,0],[-.13,.1,.13],[-.09,-.07,-.17],[.05,.26,.1],[-.08,.32,-.06]].forEach(([x,y,z],i)=>add(x,y,z,.026+.008*(i%2),1,6))}
+  const g=coreGeo[kind]=new T.BufferGeometry(),s=(k,a,n)=>g.setAttribute(k,new T.Float32BufferAttribute(a,n));s('position',P,3);s('normal',N,3);s('w',W,1)}
+ const m=new T.Mesh(coreGeo[kind],coreMats[key]);m.renderOrder=2;return m}
+export const driver={id:'ali',boostFace:FACE.happy,bend:.85,standH:.4,
+ rig:{neck:[.42,0],shoulder:[.25,.3,-.04],armLen:.235,sw:[.22,-.44],swR:.17,headTop:1.4,pole:[1,-.3,.2]},
+ legs:o=>{const P=pal(o),J=M.gloss('',{r:.14,m:0,k:1.2,ao:0,e:.05,ch:4}),c=o.skin=='cadet'?P.SUIT:P.BOT;return{build(b,H){b.meta.soft=1;const y0=b.o[1],wt=v=>{const u=Math.min(1,Math.max(0,(v.y-y0+H-.05)/(H-.08))),k=u*u*(3-2*u);return[['torso',k],['chassis',1-k]]};
+  for(let i=0;i<5;i++){const a=i/5*6.283+.55,X=Math.sin(a)*.86,Z=Math.cos(a),t=(r,y,s)=>[X*r+Z*s,y,Z*r-X*s];b.part(tube([t(.17,.02,0),t(.27,-H*.28,.03),t(.21,-H*.62,-.05),t(.27,-H+.05,.0),t(.37,-H+.045,.07),t(.43,-H+.1,.02),t(.39,-H+.15,-.02)],[.125,.11,.09,.075,.06,.045,.018],15,8),{...J,c:(x,y)=>y<-H+.1?mix(c,P.TOP,.6):y<-H*.45?mix(c,P.TOP,.25):c},wt)}}}},
+ driver(b,o){const P=pal(o),{TOP,BOT,CORE,CORE2,EYE,IRIS,LIP,SUIT}=P,sk=o.skin,J=(c,q)=>M.gloss(c,{r:.14,m:0,k:1.2,ao:.05,e:.03,ch:4,...q}),ink='#1a1040';
+  b.meta.ali=[sk=='lava'?'lava':sk=='fruit'?'fruit':'std',CORE,CORE2];
+  // one sheet holds both eyes (top) and the mouth (below); each part shows its own piece of the frame
+  const F=b.faces(48,40,(g,f)=>{for(const q of[-1,1]){const x=12+(q>0)*24;px(g,EYE,x-12,0,24,24);if(f==1||f==4||f==9&&q<0){px(g,TOP,x-12,0,24,24);curve(g,ink,x,f==4?12:15,15,f==4?4:-7,3)}else if(f==3){oval(g,ink,x,12,9.5);oval(g,EYE,x,12,7.5);for(let a=0;a<11;a+=.15)px(g,ink,x+Math.cos(a*q)*a*.75-1,12+Math.sin(a*q)*a*.75-1,2,2)}
+     else{const d=f==6?-4:f==7?4:0,r=f==5?4:6.8;oval(g,IRIS,x+d,12,r+1.2,r+2);oval(g,ink,x+d,12.5,r*.62,r*.8);px(g,'#fff',x+d-r*.6,12-r*.8,3,3);if(f==2)for(let i=0;i<24;i++){const h=6+(q>0?-(i-12):i-12)*.3;px(g,TOP,x-12+i,0,1,h);px(g,ink,x-12+i,h,1,2)}if(f==8)for(let i=0;i<24;i++){const h=5+(q>0?i-12:12-i)*.3;px(g,TOP,x-12+i,0,1,h);px(g,ink,x-12+i,h,1,2)}}}
+   const m=LIP;if(f==1||f==9||f==0||f==6||f==7){const w=f==1?13:9;oval(g,m,24,27,w,f==1?12:8,(x,y)=>y>0);if(f==1){oval(g,'#ff6ab0',24,36,6,3);px(g,'#fff',19,27,3,3);px(g,'#fff',27,27,3,3)}else px(g,'#fff',27,27,3,2)}else if(f==5)oval(g,m,24,32,5,7);else if(f==3)for(let i=0;i<22;i++)px(g,m,13+i,31+Math.sin(i*1.1)*2,1,3);else if(f==2){px(g,m,14,28,20,6);for(let i=0;i<5;i++)px(g,'#fff',15+i*4,29,3,4)}else if(f==8)curve(g,m,24,36,16,-6,3);else curve(g,m,24,31,12,3,3)});
+  const sub=(x,y,w,h)=>[F[0]+F[2]*x/48,F[1]+F[3]*y/40,F[2]*w/48,F[3]*h/40];
+  const col=b.chain(['torso','head']),grad=(x,y)=>{const k=Math.min(1,Math.max(0,(y-.08)/.8));return k<.5?mix(BOT,mix(BOT,TOP,.5),k*2):mix(mix(BOT,TOP,.5),TOP,k*2-1)};
+  const shine=b.decal(24,24,g=>{for(let i=0;i<9;i++)px(g,'#ffffff',4+Math.round(i*i*.06),14-i,2,1);px(g,'#ffffff',3,17,2,2)}),stars=sk=='galaxy'&&b.decal(56,52,g=>{for(let i=0;i<46;i++){const x=(i*37+7)%54,y=(i*23+i*i)%50,c=['#ffffff','#ffd84a','#ff8ae0','#8af0ff'][i%4];px(g,c,x,y,1,1);if(i%5==0){px(g,c,x-1,y,3,1);px(g,c,x,y-1,1,3)}}for(let a=0;a<14;a+=.1)px(g,a>8?'#8a4dff':'#ff9ae8',28+Math.cos(a)*a*1.1,30+Math.sin(a)*a*.55,1,1)});
+  const suit=sk=='cadet';
+  // body: one wobbling gumdrop
+  const prof=[[.05,-.16],[.26,-.14],[.32,-.04],[.32,.08],[.27,.22],[.255,.32],[.3,.44],[.36,.56],[.375,.67],[.34,.8],[.25,.9],[.12,.96],[.01,.97]];
+  b.part(lathe(prof,20,(a,y)=>1+.02*Math.sin(a*5+y*9)),J('',{c:grad,d:[{r:sub(9,26,30,13),side:'z-',c:[0,.615],s:[.394,.17],ch:1,min:.1},...(stars?['z-','z+'].map(side=>({r:stars,side,c:[0,.42],s:[.76,.86],min:0})):[{r:shine,side:'z+',c:[-.2,.76],s:[.2,.2],min:0}])]}),col,[0,0,0]);
+  // eye stalks: long springs with a big ball on each end
+  both((q,s)=>{const bs=[0,1].map(i=>b.bone('ali_eye'+s+i,i?'ali_eye'+s+0:'head',q*(.13+i*.05),.86+i*.17,-.03));b.part(tube([[q*.12,.8,-.02],[q*.165,1.0,-.03],[q*.2,1.16,-.03]],[.085,.055,.06],7,8),J(TOP),b.chain(bs));
+   const e=[q*.215,1.24,-.04];b.part(blob(.15,.15,.14,12,8),M.gloss(EYE,{r:.15,m:0,ao:0,d:[{r:sub(q>0?0:24,0,24,24),side:'z-',c:[0,0],s:[.25,.25],ch:1,min:.05}]}),'ali_eye'+s+1,e);
+   // lid cap over the back of the eyeball
+   b.part(blob(.162,.162,.155,12,8,(v,d)=>{if(d.z<-.12)v.z=-.02;}),J(TOP,{ao:0}),'ali_eye'+s+1,[e[0],e[1]+.006,e[2]+.02]);
+   b.meta.chains.push({bones:bs,w:11,zeta:.13,gy:-.45,gz:.5,gx:-.55,gh:.75,wind:.14,sway:[.07,2.6],flap:[.03,14,1],ph:q})});
+  // drips down the back that trail behind like a jelly mullet
+  [[0,.82,.26,.13],[-.15,.66,.32,.1],[.16,.6,.32,.09]].forEach(([x,y,z,r],i)=>{const n=b.bone('ali_drip'+i,'head',x,y,z);b.part(blob(r,r*1.25,r*.95,9,6,(v,d)=>{if(d.y<0)v.y*=1.35}),J(mix(TOP,BOT,.15+i*.2)),n,[x,y-r*.6,z+r*.35],[-.55,0,0]);b.meta.chains.push({bones:[n],w:13-i,zeta:.16,gy:-.6,gz:.5,gx:-.5,gh:.4,wind:.35,flap:[.08,10+i,1]})});
+  // arms: jelly tubes ending in three sucker fingers
+  arms(b,{r:suit?[.1,.09,.08]:[.1,.075,.07],n:8,seg:8,mat:suit?M.soft(SUIT):J(mix(BOT,TOP,.45),{ao:0}),hand:(q,p,bn)=>{if(suit)b.part(torus(.075,.025,5,10).rotateX(1.57),M.paint('#ff7a1a',{ao:0}),bn,[p[0],p[1]+.09,p[2]]);b.part(blob(.085,.085,.085,9,6),J(TOP,{ao:0}),bn,p);for(let i=-1;i<2;i++)b.part(blob(.034,.06,.036,6,5),J(i?TOP:mix(TOP,'#ffffff',.4),{ao:0}),bn,[p[0]+i*.05,p[1]-.075,p[2]-.03],[.3,0,i*.4])}});
+  if(suit){ // space cadet: suit to the chest, bubble-helmet collar, backpack
+   b.part(lathe([[.3,-.14],[.345,-.04],[.345,.08],[.3,.22],[.29,.3]],16),M.soft(SUIT,{k:.8,ao:.2,c:(x,y)=>y>.0&&y<.05?'#ff7a1a':SUIT}),'torso');b.part(torus(.3,.05,5,16).rotateX(1.57),M.chrome('#ffb52e',{ao:0}),'torso',[0,.31,0]);const bd=b.decal(20,20,g=>{oval(g,'#1f4ad8',10,10,10);oval(g,'#ffd23e',8,11,4);line(g,'#ff4a2a',3,14,17,5,1);px(g,'#fff',14,3,2,2)});b.part(bev(.4,.34,.16,.04),M.paint('#dfe4f0',{k:.4,d:{r:bd,side:'z+',c:[0,.02],s:[.2,.2]}}),'torso',[0,.14,.37]);both(q=>b.part(cyl(.055,.055,.32,8),M.paint('#ff7a1a',{ao:0}),'torso',[q*.24,.14,.36]));b.part(tube([[.12,.3,.34],[.16,.42,.36],[.05,.4,.3]],.02,5,4),M.dark(),'torso');b.part(bev(.15,.09,.03,.01),M.paint('#2a3a6a',{d:{r:bd,side:'z-',c:[0,0],s:[.08,.08]}}),'torso',[0,.15,-.325],[-.1,0,0])}
+  if(sk=='pirate'){ // the flag itself, worn on the back, hooped shirt, red sash, a hat for one eye and a patch for the other
+   shell(b,[[.3,-.02],[.332,0],[.332,.04],[.328,.09],[.31,.16],[.29,.23],[.285,.3]],['#fff6e4','#22387a'],[0,0,0],{seg:14,d:{r:emblem(b,'#1c1826'),side:'z+',c:[0,.165],s:[.34,.27],min:.1}});b.part(torus(.332,.026,4,14).rotateX(1.57),M.soft('#e0283a',{ao:0}),'torso',[0,.07,0]);b.part(bev(.13,.11,.04,.015),M.chrome('#ffc43a',{ao:0}),'torso',[0,.07,-.35]);
+   tricorn(b,{bone:'ali_eyeL1',at:[-.215,1.345,-.02],rot:[.05,0,.12],r:.13,h:.13,out:.8,seg:12,hat:'#2a2440'});b.at(.215,1.24,-.04,()=>{b.part(blob(.115,.12,.05,8,5),M.soft('#1c1826',{ao:0}),'ali_eyeR1',[0,0,-.125]);b.part(torus(.168,.016,3,11).rotateX(1.57),M.soft('#1c1826',{ao:0}),'ali_eyeR1',[0,.02,0],[0,0,.35])})}
+  if(sk=='fruit'){ // whipped cream, a cherry and a mint leaf
+   b.bone('ali_top','head',0,.92,.05);for(const[r,y]of[[.17,.95],[.125,1.02],[.075,1.08]])b.part(torus(r*.62,r*.5,6,10).rotateX(1.57),M.soft('#fffaf0',{ao:0,k:.9}),'ali_top',[0,y,.05]);b.part(blob(.07,.07,.07,9,6),M.gloss('#ff1f48',{ao:0}),'ali_top',[0,1.16,.05]);b.part(tube([[0,1.2,.05],[.03,1.3,.07],[.1,1.36,.09]],.012,4,3),M.matte('#3a7a2a',{ao:0}),'ali_top');b.meta.chains.push({bones:['ali_top'],w:15,zeta:.14,gy:-.3,gz:.35,gx:-.4,gh:.4})}
+  if(sk=='lava'){ // the lamp: metal foot and cap
+   b.part(lathe([[.4,-.16],[.4,-.1],[.31,.1],[.315,.14],[.27,.15]],16),M.chrome('#c8a0ff',{r:.25,k:.6}),'torso');b.part(lathe([[.33,0],[.335,.04],[.2,.17],[.19,.2],[.05,.2]],16),M.chrome('#c8a0ff',{r:.25,k:.6,ao:0}),'head',[0,.8,0])}
+  if(sk=='galaxy'){ // its own ring system
+   b.bone('ali_ring','torso',0,.32,0);const R=(r,t,c,e)=>b.part(lathe([[r-t,-.008],[r,0],[r-t,.008]],26),M.glow(c,e,{ch:3,ao:0}),'ali_ring',[0,.32,0],[.22,0,.2]);R(.62,.09,'#ffb03e',.9);R(.51,.05,'#ff5ad0',1.1);b.part(blob(.05,.05,.05,8,6),M.glow('#8af0ff',1.4),'ali_ring',[.58,.44,.1]);b.meta.chains.push({bones:['ali_ring'],w:8,zeta:.16,gy:-.4,gz:.3,gx:.4,gh:0,sway:[.12,1.4]})}},
+ init(r){jelly(r.mat);const m=r.model.meta.ali;r.x.core=core(...m);r.x.core.position.set(0,.36,0);r.b.torso.add(r.x.core);r.x.amp=new Spring(7,.7);r.x.cz=new Spring(9,.22);r.x.cx=new Spring(9,.22);r.x.kind=m[0]},
+ event(r,n){if(n=='win'||n=='go')r.x.amp.v+=3;if(n=='land'||n=='bump'||n=='hit'||n=='boost'||n=='item'||n=='jump')r.x.amp.v+=n=='item'?3:6},
+ // standing-wave wobble: widens and narrows alternately, louder after knocks
+ tick(r,dt,s,t){const X=r.x,E=r.E,a=Math.min(.24,.022+Math.abs(X.amp.step(dt,0))*.4+(s.offroad?.05:0)*Math.min(1,(s.speed||0)/9)+Math.abs(E.y)*.03),w=Math.sin(t*13)*a,u=Math.sin(t*9.3+1)*a*.8;const h=r.b.head;h.scale.set(1+w,1-w*.7+u*.3,1+u);const c=X.core;c.position.set(X.cx.step(dt,-E.x*.1+Math.sin(t*1.1)*.02),.36+Math.sin(t*1.9)*.03-E.y*.06+(X.kind=='lava'?.02:0),X.cz.step(dt,E.z*.08));c.rotation.y=t*(X.kind=='std'?1.4:.7);const p=1+Math.sin(t*4.2)*.08+(s.boost||0)*.3;c.scale.set(p,X.kind=='lava'?p*(1+Math.sin(t*.9)*.12):p,p)},
+ // menu: jiggles, one eye wanders off on its own, burps a bubble of itself
+ idle(r,P,t){const u=t%8;if(u<2.4){P.lift+=Math.abs(Math.sin(t*6))*.12;P.lean=Math.sin(t*6)*.14;r.x.amp.v+=Math.abs(Math.sin(t*6))*.12;r.reach(0,1,.75,.35+Math.sin(t*12)*.25,.1);r.reach(1,1,.75,.35-Math.sin(t*12)*.25,.1);P.face=1}else if(u>3.6&&u<5.4){P.hy=.6*Math.sin((u-3.6)*3.5);P.face=u<4.5?6:7}else if(u>6.4&&u<7.6){const k=Math.sin((u-6.4)*2.6);r.reach(1,k,.55,1+Math.sin(t*12)*.1,.1);P.hr=-.2*k;P.lean=.12*k}},
+ taunt(r,P,u,k){P.twist+=.7*k;P.hy+=1.4*k;P.lift+=(.1+Math.sin(u*40)*.05)*k;r.x.amp.v+=.25*k;const f=Math.sin(u*34)*.35;r.reach(0,k,.8,.55+f,-.1);r.reach(1,k,.8,.55-f,.1)},
+ win(r,P,t,f){r.x.amp.v+=Math.abs(Math.sin(f))*.12;const a=t*8;r.reach(0,1,.7+Math.cos(a)*.2,.75+Math.sin(a)*.25,0);r.reach(1,1,.7-Math.cos(a)*.2,.75-Math.sin(a)*.25,0);P.lift+=.08}
+};
+/* ---- grounded saucer with a souvenir ---- */
+export const vehicle={id:'ali_kart',kind:'kart',blurb:'Warranty void outside this galaxy. Cow not included.',stats:{speed:0,accel:0,handling:1,offroad:-1},
+ seat:[0,.77,.08],wheels:[{x:.76,z:-.98,r:.3,w:.28},{x:.8,z:.86,r:.36,w:.34}],exh:[.36,.6,1.42],engine:{f:61,a:.005},
+ vehicle(b,o){const P={...KPAL,...o.tint},{HULL,UNDER,TRIM,GLOW,GLOW2,SEAT,TYRE}=P,metal=(c,q)=>M.chrome(c,{r:.3,m:P.matte?.1:.55,k:.7,...q});
+  const hub=b.decal(24,24,g=>{oval(g,TRIM,12,12,12);oval(g,'#1c1440',12,12,9);for(let i=0;i<3;i++){const a=i*2.094-1.57;for(let r=2;r<9;r++)oval(g,GLOW,12+Math.cos(a+r*.09)*r,12+Math.sin(a+r*.09)*r,1.5)}oval(g,GLOW2,12,12,3)}),
+   pan=b.decal(64,16,g=>{for(let i=0;i<8;i++){px(g,'#5a4c98',i*8,0,1,16);px(g,'#b0a6d8',i*8+1,0,1,16)}for(let i=0;i<4;i++)px(g,TRIM,4+i*16,5,8,5)}),cow=b.decal(24,16,g=>{px(g,'#fffaf0',0,0,24,16);oval(g,'#2a2030',5,5,4,3.4);oval(g,'#2a2030',17,9,5,4);oval(g,'#2a2030',10,14,3,2);oval(g,'#2a2030',21,1,3,2)}),
+   crop=b.decal(40,40,g=>{ring(g,TRIM,20,20,14,2);oval(g,TRIM,20,20,5);for(let i=0;i<3;i++){const a=i*2.094-1.57;line(g,TRIM,20,20,20+Math.cos(a)*18,20+Math.sin(a)*18,2);oval(g,TRIM,20+Math.cos(a)*17,20+Math.sin(a)*17,3)}});
+  // the disc: two dished shells and a bright seam
+  const S=[.92,1,1.42];b.part(lathe([[.3,.3],[.55,.33],[.86,.47],[.98,.56]],26),metal(UNDER,{k:.5}),'chassis',null,null,S);b.part(lathe([[.98,.56],[1.0,.6],[.96,.64],[.78,.7],[.52,.78],[.42,.8]],26),metal(HULL,{k:.5,ao:.1,c:(x,y,z,nx,ny,nz,i,k)=>i==0||i==1?TRIM:i==3&&k%4<2?mix(HULL,UNDER,.35):HULL,d:{r:crop,side:'y-front',c:[0,0,-.76],s:[.4,.4]}}),'chassis',null,null,S);
+  cockpit(b,.8,.1,.4,.46,TRIM);
+  for(let i=0;i<12;i++){const a=(i+.5)/12*6.283;b.part(blob(.052,.045,.052,6,4),M.glow(i%2?GLOW:GLOW2,1.05,{ch:3}),'chassis',[Math.sin(a)*.98*.92,.605,Math.cos(a)*.98*1.42])}
+  // stubby landing-gear struts and pods over the wheels
+  const[f,,r]=b.meta.wheels;both(q=>{for(const w of[f,r]){const z=w.z;b.part(tube([[q*.4,.52,z*.8],[q*.62,w.r*2+.02,z],[q*w.x,w.r*2+.06,z]],[.07,.06,.05],5,6),metal(UNDER,{ao:0}));b.part(blob(w.w*.62,.13,w.r*1.05,10,6,v=>{v.y=Math.max(v.y,-.02)}),metal(HULL,{k:.8,ao:0,c:(x,y,Z,nx,ny,nz,i)=>i<4?TRIM:HULL}),'chassis',[q*w.x,w.r*2+.05,z])}
+   // thrusters and swept tail fins
+   b.part(lathe([[.1,-.2],[.15,-.05],[.17,.12],[.13,.14],[.12,.06]],12).rotateX(1.57),metal(UNDER,{ao:0}),'chassis',[q*.36,.6,1.26]);b.part(cyl(.125,.125,.02,12).rotateX(1.57),M.glow(GLOW,.8,{ch:3}),'chassis',[q*.36,.6,1.37]);b.part(torus(.15,.025,5,12),M.paint(TRIM,{ao:0}),'chassis',[q*.36,.6,1.4]);
+   b.part(ext([[-.05,0],[.42,0],[.66,.46],[.6,.5],[.42,.42]],.05,.012).rotateY(-1.57),M.paint(TRIM,{k:.3,ao:.1,c:(x,y)=>y>1.06?GLOW2:TRIM}),'chassis',[q*.62,.68,.72],[0,q*.12,-q*.32]);
+   light(b,q*.62,.6,1.17,.085,.06,'#ff2438',HULL);
+   lamp(b,q*.24,.68,-1.24,.09,HULL,'#d8fff0');
+   b.part(tube([[q*.3,.36,-1.42],[q*.26,.52,-1.12]],.035,1,5,{lin:true}),metal(UNDER))});b.part(tube([[-.58,.36,-1.2],[-.34,.36,-1.42],[0,.36,-1.48],[.34,.36,-1.42],[.58,.36,-1.2]],.055,10,6,{up:[0,1,0]}),M.paint(TRIM));
+  b.part(hull([[.5,.8,.3,.05],[.62,.88,.32,.13],[.72,.89,.28,.13],[.78,.88,.2,.09]].map(s=>[...s,4]),12),M.soft(SEAT,{k:.7}));
+  // rear deck: tractor beam with a small cow in it
+  b.part(lathe([[.2,0],[.17,.05],[.12,.06]],12),metal(UNDER,{ao:0}),'chassis',[0,.7,1.08]);b.part(cyl(.12,.12,.02,12),M.glow(GLOW,1.2,{ch:3}),'chassis',[0,.765,1.08]);for(const y of[.86,.97])b.part(torus(.13+(y-.8)*.35,.01,3,16).rotateX(1.57),M.glow(GLOW,1.3,{ch:3}),'chassis',[0,y,1.08]);
+  b.bone('av_cow','chassis',0,.98,1.08);const cw=M.soft('#fffaf0',{ao:0,k:.6}),A='av_cow';b.part(bev(.25,.15,.14,.04),M.soft('#fffaf0',{ao:0,k:.6,d:['z+','z-'].map(side=>({r:cow,side,c:[0,0],s:[.25,.15]}))}),A,[0,1.02,1.08]);b.part(bev(.11,.11,.11,.03),M.soft('#2a2030',{ao:0}),A,[.16,1.09,1.08]);b.part(bev(.05,.06,.09,.02),M.soft('#ff9ab0',{ao:0}),A,[.215,1.065,1.08]);both(q=>{b.part(cone(.02,.05,4),cw,A,[.15,1.14,1.08+q*.045]);for(const x of[-.08,.08])b.part(box(.04,.09,.04),M.matte('#2a2030',{ao:0}),A,[x,.92,1.08+q*.045],[0,0,x*2])});b.part(tube([[-.12,1.06,1.08],[-.18,1.1,1.08],[-.2,1.02,1.08]],.012,4,3),cw,A);
+  // whip antennas with glowing tips
+  both((q,s)=>{const bs=[0,1].map(i=>b.bone('av_ant'+s+i,i?'av_ant'+s+0:'chassis',q*(.46+i*.05),.74+i*.22,.52));b.part(tube([[q*.46,.72,.5],[q*.5,.96,.52],[q*.58,1.24,.58]],[.022,.014,.012],6,4),metal(HULL,{ao:0}),b.chain(bs));b.part(blob(.05,.05,.05,8,6),M.glow(q>0?GLOW2:GLOW,1.3,{ch:3}),'av_ant'+s+1,[q*.585,1.27,.585]);b.meta.chains.push({bones:bs,w:12,zeta:.12,wind:.2,gy:.2,gz:.3,gx:-.4,gh:0,sway:[.05,3]})});
+  wheels(b,{hub,rim:TRIM,cap:GLOW2,tyre:TYRE});steering(b,{c:HULL,hub:GLOW})},
+ init(r){r.x.cow=new Spring(8,.25)},event(r,n){if(n=='land'||n=='bump'||n=='boost')r.x.cow.v+=n=='boost'?1.6:-1.2;if(n=='hit')r.x.moo=1},
+ tick(r,dt,s,t){const c=r.b.av_cow,p=c.userData.p0;r.x.moo=Math.max(0,(r.x.moo||0)-dt);c.position.y=p.y+.05+Math.sin(t*2.3)*.03+r.x.cow.step(dt,0)*.3;c.rotation.set(Math.sin(t*1.7)*.18,t*.9+r.x.moo*14,Math.sin(t*1.3+1)*.2)}
+};
+export const skins=[{id:'classic',name:'Classic',rarity:0},
+ {id:'fruit',name:'Fruit Salad',rarity:1,pal:{TOP:'#ff7a5a',BOT:'#ff2f6a',CORE:'#ffd84a',CORE2:'#9dff5a',IRIS:'#3fae3a',LIP:'#7a0a30'},tint:{HULL:'#fff0d8',UNDER:'#ffb04a',TRIM:'#ff3f5a',GLOW:'#9dff5a',GLOW2:'#ffd84a',SEAT:'#c81f48',TYRE:'#4a1c2a'}},
+ {id:'cadet',name:'Space Cadet',rarity:2,pal:{TOP:'#b4ff4a',BOT:'#2fc84a',CORE:'#fff6a0',CORE2:'#4affff',IRIS:'#2a6aff',LIP:'#0f4a2a'},tint:{matte:1,HULL:'#f4f6ff',UNDER:'#3a4a8a',TRIM:'#ff7a1a',GLOW:'#7de8ff',GLOW2:'#ffd23e',SEAT:'#22305c',TYRE:'#22263a'}},
+ {id:'lava',name:'Lava Lounge',rarity:3,pal:{TOP:'#ff5ac0',BOT:'#7a14c8',CORE:'#ff7a14',CORE2:'#ffd21e',IRIS:'#ff7a14',LIP:'#3a0460'},tint:{HULL:'#8a3ad0',UNDER:'#4a1484',TRIM:'#ff7a14',GLOW:'#ffb41e',GLOW2:'#ff4fb0',SEAT:'#ff7a14',TYRE:'#260a40'}},
+ {id:'galaxy',name:'Deep Space',rarity:4,pal:{TOP:'#3a2ab0',BOT:'#120a4a',CORE:'#ffffff',CORE2:'#ffd84a',EYE:'#fff2b0',IRIS:'#ff5ad0',LIP:'#ff8ae8'},tint:{HULL:'#2a1c78',UNDER:'#140c44',TRIM:'#ffb03e',GLOW:'#ff5ad0',GLOW2:'#8af0ff',SEAT:'#140c44',TYRE:'#0e0a28'}},
+ {id:'pirate',name:'Jelly Roger',rarity:3,pal:{TOP:'#5a5a86',BOT:'#1c1a3a',CORE:'#ffd23e',CORE2:'#ffa81e',IRIS:'#e0283a',LIP:'#fff0cc'},tint:{matte:1,HULL:'#8a5228',UNDER:'#4a2814',TRIM:'#ffc43a',GLOW:'#ffb42a',GLOW2:'#ff5a3a',SEAT:'#22387a',TYRE:'#2a1c18'}}];

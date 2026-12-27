@@ -1,0 +1,3 @@
+// Shared vehicles any racer can use: eight karts and nine hoverboards.
+import {KARTS} from './vehicles-karts.js';import {BOARDS} from './vehicles-boards.js';import {KARTS2} from './vehicles-karts2.js';import {BOARDS2} from './vehicles-boards2.js';
+export const SHARED=[...KARTS,...KARTS2,...BOARDS,...BOARDS2];

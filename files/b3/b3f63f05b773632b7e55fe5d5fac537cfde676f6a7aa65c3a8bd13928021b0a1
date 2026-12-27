@@ -1,0 +1,18 @@
+// Coral Coast: everybody surfs in on one giant wave. It rolls up the road, drops them on their slots from back to front and breaks at the line.
+import {film,clamp,lerp,ease,cut,cuts,go} from '../arrive_kit.js';import {stage,bursts,puffs,THREE,M,glass,setA,seeded,add,ico,bake} from './stagekit.js';
+const X=4.68,H=4.4,Z0=112,T0=.9,T1=7.4,wz=T=>{const u=cut(T,T0,T1);return Z0-(Z0+4)*(u*1.25-.25*u*u*u*u)/1},wh=T=>H*ease(cut(T,.7,1.8))*(1-ease(cut(T,7,8)));
+const ride=i=>[(i-3.5)*2.5,(i%2)*1.6-1.2],reach=(()=>{const c={};return z=>c[z]??=(()=>{let a=T0,b=T1;for(let k=0;k<30;k++){const m=(a+b)/2;wz(m)>z?a=m:b=m}return a})()})();
+export default film({id:'coast',secs:10.4,X,pose(T,q){const[rx,rz]=ride(q.i),t=reach(q.z+.6),u=T-t,D=1.05;if(u<=0){const z=wz(T)+rz,b=Math.sin(T*3+q.i)*.18;q.at(q.n==1?0:rx,Math.max(0,wh(T)*.97+b),z,Math.sin(T*1.7+q.i*2)*.16,{on:false,r:Math.sin(T*2.3+q.i)*.12,p:-.1+Math.sin(T*3+q.i)*.05});return}
+  if(u>D)return q.home();const e=u/D,x0=q.n==1?0:rx,z0=wz(t)+rz,y=wh(t)*.97*(1-ease(e));q.at(lerp(x0,q.x,ease(e)),y,lerp(z0,q.z,1-(1-e)**2),Math.sin(e*Math.PI)*(q.x-x0)*-.05,{on:e>.93,p:-.32*Math.sin(e*Math.PI)})},
+ shot:T=>cuts(T,[[2.7,go({p:[-6,3.2,34],l:[0,4,100],f:56},{p:[-4.5,2.6,40],l:[0,3.4,90],f:52})],[5,go({p:[9.5,6.5,66],l:[-2,3.4,62],f:62},{p:[9.5,5,24],l:[-2,3,30],f:60})],[8.8,go({p:[-9.2,4.6,44],l:[2,2.6,16],f:62},{p:[-5,5,46],l:[0,1.6,10],f:58})]]),
+ cues:[[.2,'splash',.6,.6],[1.6,'whirl',.7,.6],[3.2,'whirl',.8,.62],[4.9,'whirl',.7,.7],[6.9,'splash',1,.75],[7.2,'splash',.8,.6]],
+ props(E){const S=stage(E),g=new THREE.Group();S.g.add(g);
+  // the wave: one curling profile, its lip a bit uneven
+  const PR=[[13,0],[8,.35],[4.5,1.05],[2,2.3],[.4,3.6],[-.9,4.35],[-2.1,4.4],[-2.9,3.9],[-2.6,3.3],[-1.9,3.35],[-1.1,2.8],[-.9,1.7],[-1.4,.7],[-2.8,0]].reverse(),CO=['#1a7fc0','#1f95cf','#25a8d8','#3cc0e0','#7fe0ee','#eafcff','#ffffff','#ffffff','#aeeaf4','#4cc4e4','#2aa4d8','#2293cc','#1c86c4','#1a7ab8'],n=26,P=[],C=[],I=[],c=new THREE.Color();
+  for(let i=0;i<=n;i++){const x=(i/n-.5)*25,k=1+.09*Math.sin(i*1.3)+.06*Math.sin(i*2.9);PR.forEach(([z,y],j)=>{P.push(x,y*k,z+Math.sin(i*.8)*.35*(y/4));c.set(CO[j]);C.push(c.r,c.g,c.b);if(i&&j){const a=(i-1)*PR.length+j-1,b=a+1,d=i*PR.length+j-1,e=d+1;I.push(a,d,b,b,d,e)}})}
+  const w=new THREE.BufferGeometry();w.setAttribute('position',new THREE.Float32BufferAttribute(P,3));w.setAttribute('color',new THREE.Float32BufferAttribute(C,3));w.setIndex(I);const wm=new THREE.Mesh(w.toNonIndexed(),M('#fff',{vertexColors:true,side:THREE.DoubleSide,flatShading:true,roughness:.25,emissive:'#0a5a8a',emissiveIntensity:.35}));wm.geometry.computeVertexNormals();wm.castShadow=true;g.add(wm);
+  const fo=new THREE.Group(),r=seeded(3);for(let i=0;i<46;i++)add(fo,ico(.4+r()*.5,0),M('#ffffff',{emissive:'#bfeaf4',emissiveIntensity:.4}),(r()-.5)*25,3.9+r()*.7,-2.2+r()*1.4);const foam=bake(fo);g.add(foam);
+  // a sheet of water left on the road
+  const wet=new THREE.Mesh(new THREE.PlaneGeometry(25,1,1,1).rotateX(-Math.PI/2).translate(0,0,.5),glass('#5fd0ea',.4));S.g.add(wet);
+  bursts(S,()=>[...[...Array(24)].map((_,i)=>({t:1.5+i*.24,p:[0,wh(1.5+i*.24)*.9,wz(1.5+i*.24)-2],n:12,w:23,d:2,h:.6,c:['#ffffff','#d8f6ff','#8fe0f0'],v:3,up:5,push:[0,0,-14],size:.3,life:.8})),{t:7,p:[0,1.5,0],n:150,w:24,d:4,c:['#ffffff','#d8f6ff','#8fe0f0'],v:9,up:11,push:[0,0,-9],size:.42,life:1.3,over:.5}],{max:460});
+  return S.run(T=>{const h=wh(T)/H,z=wz(T);g.visible=h>.01;g.position.set(0,-.05,z);g.scale.set(1,Math.max(.01,h),1+.6*cut(T,7,8));foam.position.y=Math.sin(T*9)*.08;wet.position.set(0,.09,z+3);wet.scale.z=Math.max(.1,Math.min(46,Z0-z));setA(wet,.42*(1-cut(T,7.2,9.4))*cut(T,1,2))})}});

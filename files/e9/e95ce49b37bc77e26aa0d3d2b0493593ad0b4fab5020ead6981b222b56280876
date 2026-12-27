@@ -1,0 +1,45 @@
+// THE UNDERGROUND: a steel city hanging in a cavern miles below everything. Course, forks, holes. Pure numbers only: the race server
+// reads this too. The road crosses over itself (the Corkscrew), so every lookup by place needs a height as well.
+import {lay} from './mapkit.js';
+export const SHAFT=[56,-150],RING=56;               // the middle of the great shaft: the reactor stands here and the road winds down round it
+const [cx,cz]=SHAFT,R=RING;
+export const CORNERS=[
+ // the Corkscrew: a turn and a half, right-handed
+ [0,cz-R,R],[2*R,cz-R,R],[2*R,cz+R,R],[0,cz+R,R],[0,cz-R,R],[2*R,cz-R,R],
+ // gantry S and the run-up to the fan
+ [112,-28,34],[182,-28,34],[182,44,34],[252,44,34],
+ // up the Updraft, then the Works: switchbacks between the machines
+ [252,-196,36],[324,-196,34],[324,-112,34],[396,-112,34],[396,-200,36],[472,-200,38],
+ // down the Drop, the reactor floor
+ [472,122,38],[392,122,34],[392,42,34],[312,42,34],[312,194,36],[392,194,34],[392,274,34],[472,274,36],[472,354,40],
+ // the Trusses, the climb home
+ [218,354,36],[218,266,34],[140,266,34],[140,354,36],[0,354,48]];
+export const START=[0,0],TOP=58,MID=15,WORKS=50,LOW=-6;
+const flat=[];{let q=lay(CORNERS,START,[[0,0],[9999,0]]),s=0;q.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-q[i-1][0],p[2]-q[i-1][2]);flat.push([p[0],p[2],s])})}
+/** metres along the plan at a place, searching from s0 on */
+export const sAt=(x,z,s0=0)=>{let b=1e9,r=0;for(const q of flat)if(q[2]>=s0){const d=Math.hypot(q[0]-x,q[1]-z);if(d<b){b=d;r=q[2]}}return r};
+const S={up:sAt(252,4,680),top:sAt(252,-118,680),drop:sAt(472,-138,1000),land:sAt(472,30,1000),floor:sAt(472,250,1500),truss:sAt(300,354,1700),climb:sAt(140,300,1900),home:sAt(0,130,2300)};
+const HEIGHT=[[0,TOP],[140,TOP],[190,TOP-2.5],[660,MID+2],[720,MID],[S.up-2,MID],[S.top,WORKS],[S.top+40,WORKS],[S.drop-60,WORKS+1],[S.drop,WORKS+1],[S.land,LOW],[S.land+30,LOW-1],[S.floor,LOW-1],[S.truss,2],[S.climb,20],[S.home,TOP],[S.home+20,TOP],[9999,TOP]];
+export const POINTS=lay(CORNERS,START,HEIGHT);
+export const HOLES=[[S.up,S.top],[S.drop,S.land]],UP=HOLES[0],HOLE=HOLES[1];   // the Updraft and the Drop
+export const WIDTHS=[[0,12.5],[130,12.5],[190,11.5],[660,11.5],[740,10.5],[S.up-40,11],[S.up,12],[S.top,12.5],[S.top+60,10.5],[S.drop-70,10.5],[S.drop,12.5],[S.land,13],[S.land+90,11.5],[S.floor,11],[S.truss-90,9.8],[S.truss+60,9.8],[S.climb,10.5],[S.home-60,11],[S.home,12.5]];
+export const EDGES=[{from:330,to:415,side:-1},{from:540,to:610,side:-1},{from:S.truss-55,to:S.truss+25,side:-1},{from:S.truss-55,to:S.truss+25,side:1},{from:S.home-150,to:S.home-70,side:1}];
+export const MARKS=S,SERVICE=1,CORE=2,RAILS=3,VENT=4;
+// heights of a fork: on the main road's level while they run side by side, an even slope in between. lo..hi = which part of the lap it belongs to
+const ramp=(P,lo,hi,side=20)=>{const near=(x,z)=>{let b=1e9,y=0;POINTS.forEach((q,i)=>{const s=flat[i][2];if(lo<=hi?s<lo||s>hi:s<lo&&s>hi)return;const d=Math.hypot(q[0]-x,q[2]-z);if(d<b){b=d;y=q[1]}});return[b,y]};
+ const L=[0];for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));let i0=0,i1=P.length-1;while(near(...P[i0+1])[0]<side)i0++;while(near(...P[i1-1])[0]<side)i1--;const a=near(...P[i0])[1],z=near(...P[i1])[1];return P.map(([x,q],i)=>[x,i<=i0||i>=i1?near(x,q)[1]:a+(z-a)*(L[i]-L[i0])/(L[i1]-L[i0]),q])};
+// the inner ring: polar points round the reactor. angle 0 = where the Corkscrew begins (west), clockwise from above
+const pol=(a,r)=>[cx-Math.cos(a)*r,cz-Math.sin(a)*r],D=Math.PI/180;
+export const BRANCHES=[
+ // a glass and steel tube slung through the empty south of the cavern. Laps 1 and 2; full of steam on the last lap
+ {id:'service',name:'The Service Tube',hidden:false,lure:.5,width:6.8,wall:8.6,shut:[3],grace:5,
+  points:ramp([[276,354],[256,355],[236,362],[218,378],[204,400],[184,416],[160,418],[140,406],[128,386],[114,366],[96,356],[76,354]],2450,3100)},
+ // the inner ring, right round the reactor. The blast doors open it at half time; it falls away on the last lap
+ {id:'core',name:'The Core Ring',hidden:false,lure:.55,width:7,wall:8.8,shut:[1,3],grace:5,crumble:18,
+  points:ramp([[4,54.5],[14,53],[26,49],[40,42.5],[56,35],[74,30],[96,28],[118,28],[138,28.5],[156,31],[172,36],[187,43],[201,49.5],[213,53.5],[224,54.5]].map(([a,r])=>pol(a*D,r)),100,480),
+  edges:[{from:58,to:88,side:1}]},
+ // the last lap: up the railway itself, with the train thundering along the next track
+ {id:'rails',name:'The Main Line',hidden:false,lure:.6,width:7.4,wall:9.2,shut:[1,2],grace:5,
+  points:ramp([[70,354],[48,354],[24,352],[2,343],[-17,326],[-28,302],[-32,272],[-32,240],[-32,206],[-31,174],[-27,146],[-17,122],[-7,100],[-1,78],[0,58]],2700,60,29)},
+ // hidden: through the great ventilation fan
+ {id:'vent',name:'The Ventilation Shaft',points:ramp([[290,-196],[308,-197],[324,-204],[338,-222],[356,-238],[378,-242],[400,-236],[416,-220],[432,-206],[450,-199]],1000,1700),width:4.6,wall:5.8}];

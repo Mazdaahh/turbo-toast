@@ -1,0 +1,32 @@
+// Shared parts of the opening films. A film is a pure function of T (seconds since it began), so server and players always agree.
+//   pose(T,k,n): puts kart k where it is at T. k.grid = its slot {x,y,z,h}, k.i = its number, n = how many karts there are
+//   k.film = {p,r,s,sx,sy,hide,on}: pitch, roll, size, hidden, standing on something (the moment it turns true it lands: dust, sound, bounce)
+export const clamp=(x,a=0,b=1)=>x<a?a:x>b?b:x,lerp=(a,b,u)=>a+(b-a)*u,mix3=(a,b,u)=>a.map((v,i)=>lerp(v,b[i],u)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},cut=(T,a,b)=>clamp((T-a)/(b-a)),out=x=>1-(1-clamp(x))**3,into=x=>clamp(x)**3;
+/** a ball dropped from height h bounces to rest: height at t seconds after letting go, and when it first touches */
+export const G0=26,fallT=h=>Math.sqrt(2*h/G0);
+export function bounce(h,t,k=.28){if(t<=0)return h;let d=fallT(h);if(t<d)return h-G0*t*t/2;t-=d;let v=G0*d*k;while(v>.6){const w=2*v/G0;if(t<w)return v*t-G0*t*t/2;t-=w;v*=k}return 0}
+/** overshooting pop from 0 to 1 */
+export const pop=x=>{x=clamp(x);return x>=1?1:1+2.6*(x-1)**3+1.6*(x-1)**2};
+/** set kart k on its slot, moved by [right, up, back] metres in the slot's own frame, turned by yaw */
+export function put(k,r=0,u=0,b=0,yaw=0,f={}){const g=k.grid,s=Math.sin(g.h),c=Math.cos(g.h);k.x=g.x+c*r+s*b;k.y=g.y+u;k.z=g.z-s*r+c*b;k.h=g.h+yaw;k.v=0;k.vy=0;k.steer=0;k.grounded=u<.02;k.film={on:u<.02,...f}}
+export const home=k=>{put(k);k.film=null;k.grounded=true};
+/** last seconds of every film: the camera settles behind the racer. from = {p,l,f} it comes from */
+export function settle(u,me,from){u=ease(u);const g=me.grid,s=Math.sin(g.h),c=Math.cos(g.h);return{p:mix3(from.p,[g.x+s*6.2,g.y+2.55,g.z+c*6.2],u),l:mix3(from.l,[g.x-s*6,g.y+1.15,g.z-c*6],u),f:lerp(from.f,62,u)}}
+/* ---------- films in the start line's own frame: x = right, y = up, z = metres behind the line (so -z is ahead) ---------- */
+// how long each song plays before it drops; the film starts it so that the drop falls on GO
+export const INTRO={coast:8.95,city:9.18,snow:9.55,dino:5.16,diner:13.58,haunt:5.4,casino:13.42,sky:4.88,space:8.4,toys:9.04,dune:9.04,maple:9.62,chip:8.4,site:10.38,park:11.55,storm:17.1,concert:14.05,rig:18.99,pinball:18.21,dream:18.8,kuromori:14.92,shirogane:15.2,asayake:12.52,raijin:13.93};
+export const sz=(i,n=8)=>n==1?8:7+3.9*i;
+let frames=new WeakMap();const frame=tr=>{let f=frames.get(tr);if(!f){const a=tr.at(tr.s0||0,0);f={x:a.p.x,y:a.p.y,z:a.p.z,s:0,c:1};const h=Math.atan2(-a.t.x,-a.t.z);f.s=Math.sin(h);f.c=Math.cos(h);f.h=h;frames.set(tr,f)}return f};
+const world=(f,[x,y,z])=>[f.x+f.c*x+f.s*z,f.y+y,f.z-f.s*x+f.c*z];
+/** X = how far the two columns of the grid are from the middle. pose(T,q): q={i,n,x,z, at(x,y,z,yaw,film), home()}. shot(T) -> {p,l,f,r} */
+export function film({id,secs,X,pose,shot,cues,props,tail=1.6,...o}){const cache=[];
+ return{secs,cues,song:secs+3.6-(INTRO[id]||8.7),...o,
+  pose(T,k,n=8){const i=k.i,x=n==1?0:(i%2?1:-1)*X,z=sz(i,n);if(T>secs-.3)return home(k);pose(T,{i,n,x,z,k,at:(a,b,c,yaw=0,f={})=>put(k,a-x,b,c-z,yaw,f),home:()=>home(k)})},
+  shot(T,me,race){const f=frame(race.track),n=race.karts.length,t=Math.min(T,secs-tail),q=shot(t,n),w={p:world(f,q.p),l:world(f,q.l),f:q.f,r:q.r||0};if(T<=secs-tail)return w;const u=(T-secs+tail)/tail,e=settle(u,me,w);e.r=w.r*(1-ease(u*2));return e},
+  props({scene,track,def}){const m=props;return m?m({scene,track,def,frame:frame(track),X,secs}):null}}}
+/** sway: small shake of the camera after a blow at t0 */
+export const thump=(T,ts,k=.35)=>{let a=0;for(const t of ts)if(T>=t&&T<t+.45)a=Math.max(a,(1-(T-t)/.45)**2*k);return[Math.sin(T*71)*a,Math.cos(T*83)*a]};
+export const shake=(q,[a,b])=>({...q,p:[q.p[0]+a*.6,Math.max(.6,q.p[1]+b),q.p[2]],l:[q.l[0]-a,q.l[1]+b,q.l[2]]});
+/** pick the camera of the moment: [[until,(u,T)=>shot],...], u = 0..1 within it, eased */
+export const cuts=(T,L)=>{let a=0;for(const[b,f]of L){if(T<b||b==L.at(-1)[0])return f(ease(cut(T,a,b)),T);a=b}};
+export const go=(A,B)=>u=>({p:mix3(A.p,B.p,u),l:mix3(A.l,B.l,u),f:lerp(A.f||58,B.f||A.f||58,u)});

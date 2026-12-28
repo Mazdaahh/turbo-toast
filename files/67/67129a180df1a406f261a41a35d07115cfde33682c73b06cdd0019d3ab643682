@@ -1,0 +1,66 @@
+// Racers = driver + vehicle + skin. Drivers and own karts: src/racers/<id>.js; shared karts and boards: src/racers/vehicles*.js;
+// skins: src/racers/skins.js; animation: src/racers/rig.js; sculpting kit + shader: src/racers/sculpt.js; how to add more: src/racers/README.md
+import {T} from './util.js';
+import {Builder} from './racers/sculpt.js';import {Rig} from './racers/rig.js';import {driverBones,vehicleBones,legs} from './racers/kit.js';
+import * as axo from './racers/axo.js';import * as bot from './racers/bot.js';import * as owl from './racers/owl.js';import * as cac from './racers/cac.js';import * as pen from './racers/pen.js';import * as rac from './racers/rac.js';
+import {WRAPS,wrap,applyWrap} from './racers/wraps.js';export {WRAPS};import {SHARED} from './racers/vehicles.js';import {SKIN_LIST} from './racers/skins.js';
+import {EXTRA} from './racers/extra.js';export {createNpc,npcPortrait} from './racers/extra.js';
+const CORE=[axo,bot,owl,cac,pen,rac],INFO=[
+ {id:'axo',name:'Bloop',tag:'Bubble Buggy',color:'#12bfc6',accent:'#ff94bd',stats:{speed:3,accel:4,handling:4,weight:2},bio:'Regrows limbs, tyres and lost confidence overnight.'},
+ {id:'bot',name:'Crumbs',tag:'Hot Slot GT',color:'#ee2f24',accent:'#fff1d6',stats:{speed:4,accel:2,handling:2,weight:5},bio:'Two slots, one setting: extra crispy.'},
+ {id:'owl',name:'Major Hoot',tag:'Night Mail',color:'#6a3df0',accent:'#ff9420',stats:{speed:5,accel:2,handling:4,weight:2},bio:'Retired air ace. Still refuses to land.'},
+ {id:'cac',name:'Prickles',tag:'Dune Pot',color:'#ff8a12',accent:'#ff3f8e',stats:{speed:4,accel:3,handling:2,weight:4},bio:'Drinks twice a year. Never loses his cool.'},
+ {id:'pen',name:'DJ Slush',tag:'Subzero Stack',color:'#3aa4ee',accent:'#ff2fa0',stats:{speed:3,accel:3,handling:5,weight:2},bio:'Drops beats, ice and the odd fish.'},
+ {id:'rac',name:'Rummage',tag:'Bin Day Special',color:'#3fae3c',accent:'#e8874a',stats:{speed:2,accel:5,handling:3,weight:3},bio:'Built it from your bins. You can have it back later.'}];
+const OWN={axo:{blurb:'Fat fenders, bubble tank, bath toy manners.',stats:{speed:0,accel:0,handling:1,offroad:-1}},bot:{blurb:'Preheated. Grill side faces the losers.',stats:{speed:1,accel:0,handling:-1,offroad:0}},owl:{blurb:'Technically still an aeroplane.',stats:{speed:1,accel:-1,handling:1,offroad:-1}},cac:{blurb:'Lug tyres, bull horns, one serape.',stats:{speed:0,accel:0,handling:-1,offroad:1}},pen:{blurb:'Woofers out back. The rest is ice.',stats:{speed:0,accel:-1,handling:1,offroad:0}},rac:{blurb:'Nothing matches. Everything works.',stats:{speed:-1,accel:1,handling:0,offroad:0}}};
+const MODS=[...CORE,...EXTRA.filter(m=>m?.driver&&m?.vehicle&&m?.info)];
+export const RACERS=[...INFO,...EXTRA.filter(m=>m?.info&&m?.driver&&m?.vehicle).map(m=>m.info)];
+export const DRIVERS=Object.fromEntries(MODS.map(m=>[m.driver.id,m.driver]));
+const CLASSIC={id:'classic',name:'Classic',rarity:0};
+// every racer has one: won by taking gold in all cups with that racer. The shader does the rest (uPrism)
+const PRISM={id:'prism',name:'Prismatic',rarity:5,secret:true,colors:['#ff5ad0','#5affd0','#ffe14a']};
+export const SKINS=Object.fromEntries(MODS.map(m=>{const l=m.skins||SKIN_LIST[m.driver.id]||[];return[m.driver.id,[...(l.some(s=>s.id=='classic')?l:[CLASSIC,...l]),PRISM]]}));
+const VDEF=[...MODS.map(m=>{const r=RACERS.find(r=>r.id==m.driver.id);return{rarity:0,kind:'kart',name:r.tag,blurb:'',stats:{speed:0,accel:0,handling:0,offroad:0},...OWN[r.id],...m.vehicle,owner:r.id}}),...SHARED.map(v=>({kind:'kart',...v}))];
+/** how a ride drives. Who sits in it makes no difference at all, and one car is never more than a hair quicker than another: the numbers are flavour.
+ * The game and the server both ask here, so they always agree */
+export const CAR=.2,carStats=v=>{const s={speed:3,accel:3,handling:3,weight:3,offroad:0};for(const k in v?.stats||{})if(k in s)s[k]+=v.stats[k]*CAR;return s};
+export const VEHICLES=VDEF.map(({id,name,kind,owner,rarity,blurb,stats})=>({id,name,kind,owner:owner||null,rarity,blurb,stats}));
+const vdef=id=>VDEF.find(v=>v.id==id);export const ownVehicle=id=>VDEF.find(v=>v.owner==id).id;
+
+/** the paints a ride can have: its own colours, the ones made to match its owner's skins, and the finishes that fit everything */
+export const paintsOf=vid=>{const v=vdef(vid);return v?[...(v.owner?SKINS[v.owner]:[CLASSIC,PRISM]).map(s=>({id:s.id,name:s.id=='classic'?'Factory':s.name,rarity:s.rarity,secret:s.secret,tint:s.tint,colors:s.colors,skin:v.owner&&s.id!='classic'&&!s.secret?v.owner+':'+s.id:null})),...WRAPS]:[]};
+/** which paint it really gets. Nothing chosen: a racer's own kart matches the outfit, everything else is factory */
+export const paintId=(racer,skin,vid,paint)=>{const v=vdef(vid);return paint&&paintsOf(vid).some(p=>p.id==paint)?paint:skin=='prism'?'prism':v?.owner&&v.owner==racer&&SKINS[racer].some(s=>s.id==skin)?skin:'classic'};
+
+/* ---- models: geometry + atlas per racer+skin+vehicle+paint, shared by every copy; least recently used ones are freed ---- */
+const CACHE=new Map(),MAX=14;
+function trim(){for(const[k,m]of CACHE){if(CACHE.size<=MAX)break;if(m.refs<=0){CACHE.delete(k);m.geometry.dispose();m.atlas.dispose()}}}
+// seated drivers: taper what sits below the cockpit rim, and stop tails / scarves / capes from hanging into the bodywork
+function tuck(b,seat,n0){const{p,si}=b.A,t=b.ix.torso;for(let i=b.meta.split;i<p.length/3;i++){if(si[i*4]!=t)continue;const y=p[i*3+1]-seat[1];if(y>.16)continue;const x=p[i*3],z=p[i*3+2]-seat[2];if(Math.hypot(x,z)>.42)continue;const k=1-.24*Math.min(1,(.16-y)/.2);p[i*3]=x*k;p[i*3+2]=seat[2]+z*k;if(y<-.08)p[i*3+1]=seat[1]-.08}
+ for(const c of b.meta.chains.slice(n0)){const q=b.B[b.ix[c.bones[0]]];if(q.parent!='torso'||c.bones.length<2||c.q)continue;c.droop=(c.droop||0)*.2;c.hi0=c.droop>.1?-.38:-.1;c.hi=.05;c.side=.26}}
+function model(id,skin,vid,quality,paint='classic'){const key=id+'|'+skin.id+'|'+vid+'|'+paint;let m=CACHE.get(key);if(m){CACHE.delete(key);CACHE.set(key,m);return m}
+ const b=new Builder(),D=id?DRIVERS[id]:null,v=vdef(vid),stand=v.kind=='board',s=skin||CLASSIC,opt={s,skin:s.id,stand,vehicle:vid,quality,tint:v.owner&&SKINS[v.owner].find(q=>q.id==paint)?.tint||null,racer:id};
+ const H=stand?(D?.standH??.4):0,seat=stand?[0,v.deck+H,0]:v.seat;b.meta.standH=H;b.meta.hipDrop=D?.rig.torso?.[0]||0;vehicleBones(b,v);
+ if(D)b.at(...seat,()=>driverBones(b,D.rig,stand));else{b.bone('torso','chassis',0,.7,0);b.meta.headTop=[0,1,0];b.bone('head','torso',0,1,0);if(!stand)b.at(...seat,()=>{b.bone('swheel','chassis',0,.24,-.46);b.meta.swPos=new T.Vector3(0,seat[1]+.24,seat[2]-.46);b.meta.swAxis=new T.Vector3(0,.62,.78);b.meta.grip=[-1,1].map(q=>new T.Vector3(q*.17,seat[1]+.24,seat[2]-.46))})}
+ v.vehicle(b,opt);const W=wrap(paint);if(W)applyWrap(b,W,stand,vid=='ali_kart'||vid=='crab_kart');b.meta.split=b.A.p.length/3;const nch=b.meta.chains.length;
+ if(D)b.at(...seat,()=>{if(stand&&D.legs)legs(b,typeof D.legs=='function'?D.legs(opt):D.legs,v.feet||[[0,-.36],[0,.34]],D.goofy);D.driver(b,opt);if(!stand)tuck(b,seat,nch)});
+ m=b.finish();m.refs=0;CACHE.set(key,m);trim();return m}
+const pick=(id,skin)=>SKINS[id].find(s=>s.id==skin)||SKINS[id][0];
+const dress=(r,m,glass,pt)=>{r.glass(glass,pt=='prism');r.u.uPaint.value=wrap(pt)?.n||0;r.u.uMid.value.set(m.meta.midY??.5,m.meta.nose??-1.4)};
+export function createRacer(id,{skin='classic',vehicle,paint,quality='high'}={}){const D=DRIVERS[id];if(!D)throw Error('unknown racer '+id);const v=vdef(vehicle)||vdef(ownVehicle(id)),pt=paintId(id,skin,v.id,paint),m=model(id,pick(id,skin),v.id,quality,pt),r=new Rig(D,m,v);dress(r,m,skin=='prism',pt);m.refs++;let live=true;
+ return{id,skin,vehicle:v.id,paint:pt,board:v.kind=='board',root:r.root,anchors:r.anchors,update:(dt,s)=>r.update(dt,s),event:n=>r.event(n),dispose:()=>{if(!live)return;live=false;m.refs--;r.dispose();trim()},rig:r,info:{tris:m.tris+2,draws:2}}}
+
+/* ---- pictures for menus: {scene,camera}, transparent background, no renderer needed ---- */
+let env;export function studio(accent){const scene=new T.Scene();scene.add(new T.HemisphereLight('#dfeaff','#5a3f78',1.5));const key=new T.DirectionalLight('#fff0d8',2.8);key.position.set(-2,3.4,-4);const rim=new T.DirectionalLight(accent,2.6);rim.position.set(3,2.5,3);scene.add(key,rim);
+ // small painted studio so chrome has something to reflect
+ if(!env){const c=document.createElement('canvas');c.width=64;c.height=32;const g=c.getContext('2d');[['#ffffff',0,7],['#cfe2ff',7,7],['#8a7fc0',14,4],['#3a2f58',18,14]].forEach(([q,y,h])=>{g.fillStyle=q;g.fillRect(0,y,64,h)});env=new T.CanvasTexture(c);env.mapping=T.EquirectangularReflectionMapping;env.colorSpace=T.SRGBColorSpace}
+ scene.environment=env;scene.environmentIntensity=.55;return scene}
+// 3/4 bust of a racer. update(dt,mood) animates it; dispose() when done
+export function portraitScene(id,{skin,vehicle,paint}={}){const camera=new T.PerspectiveCamera(26,1,.1,30),k=createRacer(id,{skin,vehicle,paint}),scene=studio(RACERS.find(r=>r.id==id).accent);scene.add(k.root);
+ const y=k.rig.model.meta.headTop[1]-.53;camera.position.set(-1.75,y+.32,-3.6);camera.lookAt(0,y-.02,.05);const st={speed:0,steer:0,throttle:.2,grounded:true,mood:'grid'};
+ const update=(dt,mood='race')=>{st.mood=mood;k.update(dt,st)};for(let n=0;n<40;n++)update(1/60);return{scene,camera,racer:k,update,dispose(){k.dispose()}}}
+// whole vehicle without a driver, for shop icons
+const NOBODY={id:'nobody',rig:{}};
+export function vehiclePortraitScene(vid,paint='classic'){const v=vdef(vid);if(!v)throw Error('unknown vehicle '+vid);const m=model('',CLASSIC,vid,'high',paint),r=new Rig(NOBODY,m,v);dress(r,m,false,paint);m.refs++;const scene=studio(v.kind=='board'?'#8ff0ff':'#ffb0d8'),camera=new T.PerspectiveCamera(26,1,.1,30);scene.add(r.root);
+ if(v.kind=='board'){camera.position.set(-3.6,3.6,-4.6);camera.lookAt(0,.35,.05)}else{camera.position.set(-4.3,2.9,-6.4);camera.lookAt(0,.62,-.1)}
+ const st={speed:0,steer:0,throttle:0,grounded:true,mood:'race'},update=dt=>r.update(dt,st);update(1/60);return{scene,camera,update,dispose(){m.refs--;r.dispose();trim()}}}

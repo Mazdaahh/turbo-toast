@@ -1,0 +1,132 @@
+// Shared menu furniture: ribbons, buttons, choosers, panels, the toast balance. Import from here in any screen file.
+import { text, dtext, dmeasure, measure, para, wrap, mix, mk, FILLS, INK } from '../font.js';
+import { C, clamp, lerp, ease, fmt, ord, poly, box, lean, plate, disc, checker, dither, keycap, icon, face, portrait, minimap, twinkle, toast, outlined } from './gfx.js';
+export { text, dtext, dmeasure, measure, para, wrap, mix, mk, FILLS, INK };
+// ---------------------------------------------------------------- shared furniture
+/** Diagonal title ribbon with running chequer */
+export function header(U, s, { sub = '', w: max = U.w - 96 } = {}) {
+  const { g } = U, e = U.enter(0), sz = max < 230 ? 16 : 20, tw = dmeasure(s, { size: sz }), L = U.safe.l, x = L + 14 + (1 - e) * -160, y = 8 + U.safe.t, w = tw + 28 + x, h = 28;
+  lean(g, -20, y - 3, w + 28, h + 6, INK, 12); lean(g, -20, y, w + 24, h, C.sun, 11); lean(g, -20, y, w + 19, h, ['#ff7ab0', '#e0267c', '#8a1f9a'], 11); dtext(g, s, x, y + (h - sz >> 1), { size: sz });
+  const cx = w + 14, cw = Math.min(70, max - cx - 14); if (cw > 14) { g.save(); g.beginPath(); for (let i = 0; i < 12; i++) g.rect(cx + Math.round((12 - i) / 1.2), y + 8 + i, cw, 1); g.clip(); checker(g, cx, y + 8, cw + 12, 12, U.t * 14, '#fff', INK, 4); g.restore() }
+  if (sub) text(g, sub, x + 1, y + h + 7, { c: C.sun });
+}
+const panels = new Map();
+/** Dark leaning panel anchored to the left edge, with racing stripes on its rim */
+export function sidePanel(U, edge, k = 34) {
+  const { g, h } = U, X = Math.round(edge - (1 - ease.out(U.st / .2)) * 120), P = (d, w, f) => poly(g, [X + k + d, 0, X + k + d + w, 0, X + d + w, h, X + d, h], f);
+  g.globalAlpha = .9; const id = X + '|' + k + '|' + h; if (!panels.has(id)) { if (panels.size > 12) panels.clear(); const c = mk(X + k, h); poly(c.getContext('2d'), [0, 0, X + k, 0, X, h, 0, h], ['#1b1140', '#241650', '#3a1a5e']); panels.set(id, c) } g.drawImage(panels.get(id), 0, 0); g.globalAlpha = .5; for (let i = 0; i < 7; i++) { const y = ((i * 64 + U.t * 9) % (h + 90)) - 60; poly(g, [0, y + 40, X * .5, y, X * .5, y + 14, 0, y + 56], '#2e1c66') } g.globalAlpha = 1; P(0, 4, INK); P(4, 5, C.pink); P(9, 3, INK); P(12, 3, C.sun); P(15, 2, INK);
+}
+/** Standard button. Focus = hot gradient, shove to the right, running arrows */
+export function button(U, id, x, y, w, h, label, o = {}) {
+  const { g } = U, e = U.enter(o.i ?? 4), s = U.hit(id, x, y, w + 6, h, { label: o.say || label, ...o }), k = s.k, X = Math.round(x + (1 - e) * (o.from ?? -60) + k * 4), Y = Math.round(y + (s.down ? 2 : 0)), sz = o.size || 14, pri = o.primary;
+  plate(g, X, Y, w, h, { s: Math.round(h * .24), sh: s.down ? 1 : 3, fill: k > .5 ? ['#fff3a0', '#ffd23f', '#ff9a2b'] : pri ? ['#ff8ac0', '#e8307f', '#a01f8a'] : [C.violet, C.indigo], rim: k > .5 ? '#fff' : pri ? '#ffd0e4' : '#8f7ae6', rimW: k > .5 ? 2 : 1 });
+  if (s.focus && !U.calm) sheen(U, X, Y, w, h); const c = k > .5; dtext(g, label, X + w / 2 + h * .12, Y + (h - sz >> 1), { size: sz, a: .5, fill: c ? ['#4a2a9a', '#2b1a6a'] : 'white', ow: c ? 0 : 2, depth: c ? 0 : 1 });
+  if (c && s.focus) { const a = U.calm ? 0 : Math.round(Math.abs(Math.sin(U.t * 5)) * 3); text(g, '►', X - 9 + a - 2, Y + (h - 8 >> 1), { c: C.sun }) } return s;
+}
+export function sheen(U, x, y, w, h) { const { g } = U, p = (U.t % 1.8) / .5; if (p > 1) return; const X = x + p * (w - 14), k = h * .24; g.globalAlpha = .55; poly(g, [X + k, y + 2, X + k + 10, y + 2, X + 10, y + h - 2, X, y + h - 2], '#fff'); g.globalAlpha = 1 }
+/** Footer: back button always on screen, key hints when a keyboard is in use */
+export function footer(U, { back = 'BACK', hints = true, w = U.w } = {}) {
+  const y = U.h - 30 - U.safe.b, x = 12 + U.safe.l; if (back) button(U, 'back', x, y, 62, 20, back, { size: 12, say: 'Back', i: 5, ok: () => U.back(), quiet: false });
+  if (hints && U.lastInput === 'key' && w > 330) { const { g } = U, W = U.widgets.find(q => q.id === U.focus); let X = x + 84; for (const [k, l] of [...(U.grab ? [['← →', 'change'], ['ENTER', 'done']] : U.crowded(U.focus) ? [['↑↓←→', 'move'], ['ENTER', 'change']] : W?.adj ? [['↑↓', 'move'], ['← →', 'change']] : [['↑↓←→', 'move'], ['ENTER', 'ok']]), ['ESC', 'back']]) { X += keycap(g, X, y + 3, k) + 5; X += text(g, l, X, y + 6, { c: C.cream }) + 12 } }
+}
+/** Segmented chooser: whole row is one widget; left/right steps, a click picks the segment under the pointer */
+export function chooser(U, id, x, y, w, h, opts, cur, set, o = {}) {
+  const { g } = U, n = opts.length, sw = w / n, go = i => { if (i < 0 || i >= n) return false; if (i !== cur) set(i) }, s = U.hit(id, x, y, w, h, { adj: true, quiet: true, label: `${o.label || id}: ${opts[cur]}`, left: () => go(cur - 1), right: () => go(cur + 1), ok: px => go(px == null ? (cur + 1) % n : clamp(Math.floor((px - x) / sw), 0, n - 1)) });
+  lean(g, x - 3, y - 3, w + 6, h + 6, s.focus ? C.sun : INK, 6); lean(g, x - 1, y - 1, w + 2, h + 2, INK, 5); const pos = U['_' + id] = lerp(U['_' + id] ?? cur, cur, Math.min(1, U.dt * 18)); if (cur < 0) U['_' + id] = undefined; lean(g, x, y, w, h, ['#33266e', '#241b52'], 5); if (cur >= 0) lean(g, x + pos * sw + 1, y + 1, sw - 2, h - 2, (o.fills?.[cur]) || ['#fff3a0', '#ffd23f', '#ff9a2b'], 5 - 1);
+  opts.forEach((t, i) => text(g, t, x + (i + .5) * sw + 3, y + (h - 8 >> 1), { a: .5, c: i === cur ? INK : C.dim, o: i === cur ? null : INK })); return s;
+}
+export function flames(g, x, y, n, max = 3) { for (let i = 0; i < max; i++) { const X = x + i * 11, on = i < n; poly(g, [X + 4, y, X + 9, y + 6, X + 7, y + 11, X + 2, y + 11, X, y + 6, X + 2, y + 5], on ? ['#ffd23f', '#ff5a2a'] : '#3a2d78'); if (on) poly(g, [X + 4, y + 5, X + 7, y + 9, X + 5, y + 11, X + 3, y + 11, X + 2, y + 9], '#fffbd0') } }
+export const kick = (U, dark = .5) => { const { g, w, h } = U; g.globalAlpha = dark * ease.out(U.st / .15); g.fillStyle = '#150c34'; g.fillRect(0, 0, w, h); g.globalAlpha = 1 };
+export const sparkle = (U, x, y, r) => { if (!U.calm) for (let i = 0; i < 6; i++) { const c = U.t * .9 + i * .41, n = Math.floor(c), a = Math.sin(n * 12.9 + i * 78.2) * 437.5; twinkle(U.g, x + Math.cos(a) * r, y + Math.sin(a) * r * .6, Math.sin((c - n) * Math.PI) * 5, i % 2 ? '#fff' : C.sun) } };
+export function confetti(U, n) { const { g, w, h, st } = U; for (let i = 0; i < n; i++) { const s = i * 91.7, x = ((s * 7.3 + Math.sin(st * 2 + i) * 18) % w + w) % w, y = ((st * (40 + i % 7 * 12) + s * 3.1) % (h + 30)) - 15, f = Math.floor(st * 7 + i) % 2; g.fillStyle = [C.sun, C.pink, C.cyan, C.mint, '#fff'][i % 5]; g.fillRect(Math.round(x), Math.round(y), 3 + f * 2, 5 - f * 2) } }
+/** Volume: ten rising equaliser bars. Drag, click, or left/right */
+export function slider(U, k, x, y, w, v, label) {
+  const { g } = U, n = 10, st = d => { const q = clamp(Math.round((U.values[k] + d) * n) / n); if (q !== U.values[k]) { U.setting(k, q); U.sfx('ui_move') } }, s = U.hit(k, x, y - 4, w, 26, { adj: true, hold: true, label: `${label} ${Math.round(v * 100)}%`, quiet: true, left: () => st(-.1), right: () => st(.1), ok: () => U.setting(k, U.values[k] >= 1 ? 0 : clamp(Math.round((U.values[k] + .1) * n) / n)), drag: px => { const q = clamp(Math.round((px - x) / (w - 38) * n) / n); if (q !== U.values[k]) { U.setting(k, q); U.sfx('ui_move') } } }), bw = Math.floor((w - 38) / n), on = Math.round(v * n);
+  for (let i = 0; i < n; i++) { const H = 7 + i * 1.5, X = x + i * bw, Y = y + 21 - H, hop = i < on && k === 'music' && !U.calm ? Math.round(Math.max(0, Math.sin(U.t * 9 + i * 1.3)) * 2) : 0; lean(g, X - 1, Y - hop - 1, bw - 1, H + hop + 2, s.focus && i < on ? '#fff' : INK, 3); lean(g, X, Y - hop, bw - 3, H + hop, i < on ? ['#fff3a0', C.sun, C.pink] : '#33266e', 2) } text(g, Math.round(v * 100) + '%', x + w, y + 9, { a: 1, c: s.focus ? C.sun : C.cream });
+}
+
+// ---------------------------------------------------------------- toast, the currency
+const coins = {};
+/** Little slice of toast, s px square including its outline. Cached and crisp at any size. */
+export function coin(g, x, y, s = 16) { const k = Math.max(8, Math.round(s)); if (!coins[k]) { const c = mk(k - 2, k - 2), q = c.getContext('2d'); q.z = (k - 2) / 21; toast(q, .5, 0, 1); coins[k] = outlined(c, 1) } g.drawImage(coins[k], Math.round(x), Math.round(y)) }
+/** Price or amount with its icon. Returns width. o: {size:display size, fill, a:align 0|.5|1} */
+export function amount(g, n, x, y, { size = 14, fill = 'gold', a = 0 } = {}) { const s = commas(n), k = Math.round(size * 1.25), w = k + 4 + dmeasure(s, { size, tab: true, skew: .1 }); x = Math.round(x - w * a); coin(g, x, y - Math.round((k - size) / 2), k); dtext(g, s, x + k + 4, y, { size, fill, tab: true, skew: .1 }); return w }
+export const commas = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',');
+/** Toast balance, top right. Counts smoothly to profile.toast. Set U.walletHold = number to freeze it (e.g. until a wheel stops), null to release. */
+export function balance(U, { x = U.w - 14 - U.safe.r, y = 9 + U.safe.t } = {}) {
+  const { g } = U, s = commas(U.wallet ?? 0), w = dmeasure(s, { size: 14, tab: true, skew: .1 }) + 38, p = U.gainT < .25 ? Math.round(Math.sin(U.gainT / .25 * Math.PI) * 3) : 0; plate(g, x - w, y - p, w, 24, { s: 6, fill: ['#5a2f3a', '#2b1636'], rim: C.sun }); coin(g, x - w + 6, y + 2 - p, 20); dtext(g, s, x - 5, y + 5 - p, { size: 14, a: 1, tab: true, skew: .1, fill: 'gold' });
+  if (U.gainT < 1.4 && U.gain) { g.globalAlpha = clamp((1.4 - U.gainT) * 3); text(g, (U.gain > 0 ? '+' : '-') + commas(Math.abs(U.gain)), x - 6, y + 29 + (U.gain > 0 ? -1 : 1) * Math.min(4, U.gainT * 8), { a: 1, c: U.gain > 0 ? C.mint : '#ff9a8a' }); g.globalAlpha = 1 } return w;
+}
+
+// ---------------------------------------------------------------- lists, pickers, previews
+/** Shorten to fit w pixels */
+export const fit = (s, w) => { s = String(s ?? ''); if (measure(s) <= w) return s; while (s.length > 1 && measure(s + '...') > w) s = s.slice(0, -1); return s.trimEnd() + '...' };
+/** As many whole words as fit, for tiny labels */
+export const words = (s, w) => { const W = String(s).split(' '); while (W.length > 1 && measure(W.join(' ')) > w) W.pop(); return fit(W.join(' '), w) };
+/** A name broken over at most two lines, for tiles. Draw it with nameLines */
+export const lines2 = (s, w) => { s = String(s); if (!s.includes(' ') && measure(s) > w) { let n = s.length; while (n > 3 && measure(s.slice(0, n) + '-') > w) n--; n = Math.min(n, Math.ceil(s.length / 2)); return [s.slice(0, n) + '-', s.slice(n)] } const L = wrap(s, w); if (L.length > 2) L.splice(1, L.length, L.slice(1).join(' ')); return L.map(l => fit(l, w)) };
+export const nameLines = (g, L, cx, y, st) => L.forEach((l, i) => text(g, l, cx, y + i * 9, { a: .5, ...st }));
+/** Display text that shrinks (never below 10) to fit w */
+export const dfit = (g, s, x, y, w, st) => { let z = st.size; while (z > 10 && dmeasure(s, { ...st, size: z }) > w) z--; dtext(g, s, x, y + (st.size - z >> 1), { ...st, size: z }); return dmeasure(s, { ...st, size: z }) };
+/** Scrolling grid. o: {x,y,w,h,cols,ch,gap, id(it), sel index to show on entry, opts(it,i) -> hit options, draw(it,x,y,w,h,s,i)}.
+ *  Keys walk through hidden rows by themselves; pointer gets arrows, wheel and swipe. */
+export function grid(U, key, items, { x, y, w, h, cols, ch, gap = 6, id, sel = 0, opts, draw }) {
+  const { g } = U, rows = Math.ceil(items.length / cols), vis = Math.max(1, Math.floor((h + gap) / (ch + gap))), G = (U.grids ||= {})[key] ||= { row: 0, off: 0 }, max = Math.max(0, rows - vis), bar = max ? 20 : 0, cw = Math.floor((w - bar - gap * (cols - 1)) / cols);
+  const show = i => { const r = Math.floor(i / cols), o = G.row; if (r < G.row) G.row = r; if (r >= G.row + vis) G.row = r - vis + 1; G.off += (G.row - o) * (ch + gap) }, go = i => { show(i); U.redraw(); U.setFocus(id(items[i])) }, by = d => { const n = clamp(G.row + d, 0, max); if (n !== G.row) { G.off += (n - G.row) * (ch + gap); G.row = n; U.sfx('ui_move'); U.redraw() } };
+  if (U.st === 0 && U.dt === 0 && G.at !== U.visits) { G.at = U.visits; show(Math.max(0, sel)); G.off = 0 } G.row = clamp(G.row, 0, max); G.off = Math.abs(G.off) < 1 ? 0 : G.off * Math.max(0, 1 - U.dt * 16);
+  const paintH = vis * (ch + gap) - gap; if (max) { g.save(); g.beginPath(); g.rect(x - 5, y - 6, w - bar + 11, paintH + 12); g.clip() }
+  for (let i = G.row * cols; i < Math.min(items.length, (G.row + vis) * cols); i++) { const it = items[i], r = Math.floor(i / cols), X = x + (i % cols) * (cw + gap), Y = y + (r - G.row) * (ch + gap); const s = U.hit(id(it), X, Y, cw, ch, { up: r === G.row && r > 0 ? () => go(i - cols) : null, down: r === G.row + vis - 1 && r < rows - 1 ? () => go(Math.min(items.length - 1, i + cols)) : null, ...opts(it, i) }); draw(it, X, Math.round(Y + G.off), cw, ch, s, i) }
+  if (max) { g.restore(); U.scroll = by; const bx = x + w - 14; for (const [d, a, by0] of [[-1, '↑', y], [1, '↓', y + paintH - 20]]) { const can = d < 0 ? G.row > 0 : G.row < max, s = U.hit(key + a, bx, by0, 14, 20, { silent: true, quiet: true, label: d < 0 ? 'Scroll up' : 'Scroll down', ok: () => by(d) }); g.globalAlpha = can ? 1 : .35; plate(g, bx, by0, 14, 20, { s: 0, sh: 0, fill: s.hover && can ? FILLS.gold : [C.violet, C.indigo] }); text(g, a, bx + 7, by0 + 6, { a: .5 }); g.globalAlpha = 1 } const th = paintH - 48, k = Math.max(10, th * vis / rows); g.fillStyle = INK; g.fillRect(bx + 4, y + 24, 6, th); g.fillStyle = C.sun; g.fillRect(bx + 5, Math.round(y + 24 + (th - k) * G.row / max), 4, Math.round(k)) }
+  return { paintH, cw };
+}
+/** One-line picker: arrows left and right, name in the middle. o: {label, value, note, color, step(d), ok, art(x,y,size)} */
+export function spinner(U, id, x, y, w, h, { label, value, note = '', color = C.cream, step, ok, art }) {
+  const { g } = U, mv = d => { step(d); U.sfx('ui_move') }, s = U.hit(id, x, y, w, h, { adj: true, hold: !ok, quiet: true, label: `${label}: ${value}. ${note}`, left: () => mv(-1), right: () => mv(1), ok: px => px == null ? (ok ? ok() : mv(1)) : px < x + 24 ? mv(-1) : px > x + w - 24 || !ok ? mv(1) : ok() }), f = s.focus || s.hover;
+  g.fillStyle = U.grab === id ? '#fff' : f ? C.sun : INK; g.fillRect(x - 1, y - 1, w + 2, h + 2); g.fillStyle = INK; g.fillRect(x, y, w, h); poly(g, [x + 1, y + 1, x + w - 1, y + 1, x + w - 1, y + h - 1, x + 1, y + h - 1], s.focus ? ['#6a4ac0', '#3a2878'] : ['#3a2d78', '#241b52']); const n = s.focus && !U.calm ? Math.round(Math.abs(Math.sin(U.t * 5)) * 2) : 0, m = y + (h - 8 >> 1);
+  text(g, '◄', x + 5 - n + 1, m, { c: f ? C.sun : C.dim }); text(g, '►', x + w - 10 + n, m, { c: f ? C.sun : C.dim }); let X = x + 18; if (art) { art(X, y + 1, h - 2); X += h + 3 } if (label && w > 225) { text(g, label, X, m, { c: C.dim }); X += Math.max(44, measure(label) + 8) } const nw = note ? measure(note) + 8 : 0; text(g, fit(value, x + w - 18 - X - nw), X, m, { c: color }); if (note) text(g, note, x + w - 18, m, { a: 1, c: C.sun }); return s;
+}
+const KART = ['#ff5a4a', '#39c0ff', '#4be38a', '#ffb21f', '#c06bff', '#ff7ab8'], hash = s => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+/** Picture of a shop item. Uses the core's U.thumb(kind,id) canvas when there is one, else draws a stand-in. */
+export function thumb(U, kind, it, x, y, s, { dark = false } = {}) {
+  const { g } = U, id = kind === 'paint' ? (it.vehicle || U.view?.vehicle || 'trolley') + '|' + it.pid : it.id, c = U.thumb?.(kind, id); x = Math.round(x); y = Math.round(y); s = Math.round(s); let P = c || (kind === 'racer' ? U.racer(id).portrait : kind === 'skin' ? U.racer(it.racer).portrait : null);
+  if (!P && (kind === 'racer' || kind === 'skin')) P = face(kind === 'racer' ? id : it.racer, s);
+  if (!P) { const k = 'th' + kind + id + s; P = thumbs.get(k); if (!P) { P = mk(s, s); const q = P.getContext('2d'); q.z = s / 32; const col = it.color || KART[hash(id) % 6], dk = mix(col, INK, .5), lt = mix(col, '#ffffff', .5);
+    if (kind === 'trail') { const [a, b, d] = it.colors || ['#ff5a14', '#ffc04a', '#ffffff']; poly(q, [16, 1, 22, 9, 26, 17, 25, 25, 19, 31, 13, 31, 7, 25, 6, 17, 11, 12, 12, 6], INK); poly(q, [16, 3, 21, 10, 24, 17, 23, 24, 18, 29, 14, 29, 9, 24, 8, 17, 13, 12], a); poly(q, [16, 11, 20, 18, 20, 24, 17, 28, 15, 28, 12, 24, 12, 18], b); poly(q, [16, 18, 18, 23, 17, 27, 15, 27, 14, 23], d) }
+    else if (kind === 'glider') { poly(q, [16, 4, 31, 15, 24, 14, 16, 17, 8, 14, 1, 15], INK); poly(q, [16, 6, 27, 13.5, 16, 15, 5, 13.5], [lt, col, dk]); poly(q, [9, 15, 16, 26, 23, 15, 16, 28], INK) }
+    else if ((it.vkind || it.kind) === 'board') { poly(q, [1, 14, 5, 12, 27, 12, 31, 9, 30, 16, 26, 20, 5, 20], INK); poly(q, [3, 15, 6, 13.5, 27, 13.5, 29, 12, 28, 15.5, 25, 18.5, 6, 18.5], [lt, col, dk]); disc(q, 9, 23, 4.5, C.cyan, 2.2); disc(q, 23, 23, 4.5, C.cyan, 2.2); disc(q, 9, 23, 2.5, '#fff', 1); disc(q, 23, 23, 2.5, '#fff', 1) }
+    else { poly(q, [2, 18, 6, 13, 11, 13, 13, 9, 19, 9, 21, 13, 29, 15, 31, 19, 30, 23, 2, 23], INK); poly(q, [4, 18, 7, 14.5, 13, 14.5, 14, 11, 18, 11, 19.5, 14.5, 28, 16.5, 29, 21, 4, 21], [lt, col, dk]); poly(q, [1, 8, 8, 8, 8, 11, 6, 11, 6, 15, 3, 15, 3, 11, 1, 11], INK); poly(q, [2, 9, 7, 9, 7, 10, 2, 10], C.sun); for (const X of [8, 24]) { disc(q, X, 23, 5.5, INK); disc(q, X, 23, 2.5, C.cream) } } if (thumbs.size > 200) thumbs.clear(); thumbs.set(k, P) } }
+  if (dark) { const k = P.__dark ||= (() => { const d = mk(P.width, P.height), q = d.getContext('2d'); q.drawImage(P, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#120a28'; q.fillRect(0, 0, d.width, d.height); return d })(); P = k } g.imageSmoothingEnabled = P.width > s * 1.4; g.drawImage(P, x, y, s, s); g.imageSmoothingEnabled = false;
+}
+const thumbs = new Map();
+export function padlock(g, x, y, c = C.sun) { x = Math.round(x); y = Math.round(y); g.fillStyle = INK; g.fillRect(x - 1, y - 1, 13, 15); g.fillStyle = '#cfc4f5'; g.fillRect(x + 2, y, 7, 6); g.fillStyle = INK; g.fillRect(x + 4, y + 2, 3, 4); g.fillStyle = c; g.fillRect(x, y + 5, 11, 8); g.fillStyle = INK; g.fillRect(x + 5, y + 7, 1, 4) }
+/** Stat pips. base = 3 for everything, d = what the car changes: gains in mint with +, losses in red with - */
+export function statBars(U, x, y, w, stats = {}, d = {}, { row = 12, cols = 1 } = {}) {
+  const { g } = U, S = [['Speed', 'speed'], ['Accel', 'accel'], ['Handling', 'handling'], ['Off-road', 'offroad']], cw = Math.floor(w / cols), lw = 58, N = 7, sw = Math.min(22, Math.floor((cw - lw - 22) / N));
+  S.forEach(([l, k], i) => { const X = x + (i % cols) * cw, Y = y + Math.floor(i / cols) * row, b = stats[k] ?? 3, dl = d?.[k] || 0, v = clamp(b + dl, 0, N), a = U['sb' + k] = lerp(U['sb' + k] ?? 0, v, Math.min(1, U.dt * 12)); text(g, l, X, Y, { c: C.dim }); for (let j = 0; j < N; j++) { const xx = X + lw + j * sw, f = clamp(a - j), lost = dl < 0 && j >= v && j < b, up = dl > 0 && j >= b; lean(g, xx - 1, Y - 1, sw - 1, 10, INK, 3); lean(g, xx, Y, sw - 3, 8, lost ? '#7a2048' : '#33266e', 2); if (f > .05) lean(g, xx, Y, Math.max(1, (sw - 3) * f), 8, up ? ['#d8ffd0', C.mint, '#1a9a6a'] : ['#fff3a0', C.sun, C.orange], 2) } if (dl) text(g, (dl > 0 ? '+' : '-') + Math.abs(dl), X + lw + N * sw + 4, Y, { c: dl > 0 ? C.mint : '#ff8a8a' }) });
+}
+/** Tell the core what to show in 3D: {racer, skin, vehicle, trail, focus, locked}. Emits 'preview' only when something changed. */
+export function look(U, ch = {}, force = false) {
+  const v = U.view = { ...U.view, ...ch }, sig = JSON.stringify(v); if (sig === U.viewSig && !force) return; U.viewSig = sig; if (U.listens('preview')) U.emit('preview', { ...v }); else U.emit('racerHover', { id: v.racer });
+}
+export const lookAt = (U, racer, x = {}) => look(U, { racer, ...U.profile.equipped(racer), trail: U.profile.trail, focus: null, locked: U.profile.state('racer', racer) !== 'owned', ...x }, true);
+/** Everything of a kind that the player owns (or all): racer skins, vehicles, trails */
+export const owned = (U, kind, racer) => U.catalog.ITEMS.filter(i => i.kind === kind && (kind !== 'skin' || i.racer === racer) && U.profile.state(kind, i.id) === 'owned');
+export const cycle = (L, cur, d) => L.length ? L[(Math.max(0, L.findIndex(cur)) + d + L.length) % L.length] : null;
+export const rare = (U, r) => U.catalog.RARITY[r] || U.catalog.RARITY[0];
+
+// ---------------------------------------------------------------- achievement badges
+export function badge(g, name, x, y, s, done = true) {
+  const k = name + s + done; let c = badges.get(k); if (!c) {
+    c = mk(s, s); const q = c.getContext('2d'); q.z = s / 32; const A = done ? ['#fff3a0', '#ffd23f', '#ff8a2b'] : ['#5a4a98', '#3a2d78'], F = done ? '#4a1f7a' : '#a99be0'; poly(q, [16, 0, 30, 8, 30, 24, 16, 32, 2, 24, 2, 8], INK); poly(q, [16, 2, 28, 9, 28, 23, 16, 30, 4, 23, 4, 9], A);
+    ({ flag() { poly(q, [9, 8, 11, 8, 11, 25, 9, 25], F); poly(q, [11, 8, 24, 8, 21, 12.5, 24, 17, 11, 17], F) }, cup() { poly(q, [10, 8, 22, 8, 21, 16, 18, 19, 18, 22, 21, 24, 11, 24, 14, 22, 14, 19, 11, 16], F); poly(q, [7, 10, 10, 10, 10, 15, 7, 13], F); poly(q, [22, 10, 25, 10, 25, 13, 22, 15], F) }, bolt() { poly(q, [18, 6, 9, 17, 15, 17, 13, 26, 23, 14, 17, 14, 20, 6], F) }, star() { poly(q, [16, 6, 18.6, 12.5, 25, 13, 20, 17.5, 21.6, 24.5, 16, 20.8, 10.4, 24.5, 12, 17.5, 7, 13, 13.4, 12.5], F) }, eye() { poly(q, [5, 16, 11, 10, 21, 10, 27, 16, 21, 22, 11, 22], F); disc(q, 16, 16, 4.5, '#fff'); disc(q, 16, 16, 2.4, INK) }, drift() { for (const d of [0, 6, 12]) poly(q, [7 + d, 9, 11 + d, 9, 14 + d, 16, 11 + d, 23, 7 + d, 23, 10 + d, 16], F) }, shield() { poly(q, [16, 6, 24, 9, 24, 17, 16, 26, 8, 17, 8, 9], F) }, clock() { disc(q, 16, 16, 9, F); disc(q, 16, 16, 6.5, '#fff'); poly(q, [15, 11, 17, 11, 17, 15, 21, 17, 20, 19, 15, 17], F) }, toast() { toast(q, 8, 7, .8, { butter: done }) }, chip() { disc(q, 16, 16, 9.5, F); disc(q, 16, 16, 6, '#fff'); disc(q, 16, 16, 4, F); for (const [a, b] of [[15, 6], [15, 23], [6, 15], [23, 15]]) { q.fillStyle = '#fff'; box(q, a, b, 2.5, 2.5) } } }[name] || (() => disc(q, 16, 16, 6, F)))(); if (badges.size > 80) badges.clear(); badges.set(k, c)
+  } g.drawImage(c, Math.round(x), Math.round(y));
+}
+const badges = new Map();
+/** Payout lines counting up. Feeds U.walletHold so the balance rises with them. Returns height. */
+export function payout(U, P, x, y, w, t0 = .9) {
+  if (!P?.sum) return 0; const { g } = U, L = P.lines?.length ? P.lines : [['Prize', P.sum]], t = U.st - t0, D = U.data; D._end ??= U.profile.toast; let got = 0; g.globalAlpha = .82; g.fillStyle = INK; g.fillRect(x - 6, y - 5, w + 12, L.length * 13 + 24); g.globalAlpha = 1; g.fillStyle = C.sun; g.fillRect(x - 6, y - 5, w + 12, 1);
+  L.forEach(([s, n], i) => { const k = clamp((t - i * .45) / .4), v = Math.round(n * k); got += v; if (t > i * .45) { text(g, fit(s, w - 40), x, y + i * 13, { c: C.cream }); text(g, '+' + v, x + w, y + i * 13, { a: 1, c: C.mint }) } }); const Y = y + L.length * 13 + 2; coin(g, x - 1, Y - 1, 16); dtext(g, '+' + commas(got), x + w, Y, { size: 12, a: 1, fill: 'gold', tab: true }); U.walletHold = got < P.sum ? D._end - P.sum + got : null; if (got !== D._got) { D._got = got; const n = Math.floor(U.st * 14); if (n !== D._tick) { D._tick = n; U.sfx('toast') } } return L.length * 13 + 24;
+}
+
+/** Small reminder that the racer on the stand can be turned */
+export function turnHint(U, x, y) { const d = U.lastInput, t = d === 'touch' || d === 'mouse' ? 'Drag to turn' : U.input?.dev === 'pad' ? 'Right stick to turn' : 'Q / E to turn'; if ((U.turnedT = U.turn ? 0 : (U.turnedT ?? 9) + U.dt) < 1.5) return; U.g.globalAlpha = .85; text(U.g, '◄ ' + t + ' ►', x, y, { a: .5, c: C.cream }); U.g.globalAlpha = 1 }

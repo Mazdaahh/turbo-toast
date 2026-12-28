@@ -1,0 +1,15 @@
+// LAST TRAIN PASS: down the mountain beside the railway. Corners [x, z, radius, height, name]
+import {pass,gutters,finder,laner,cutoff} from './touge_road.js';
+export const CORNERS=[[0,130,0,300],[0,-260,130,299,'gate'],[-230,-450,95,292,'moon'],[-140,-700,85,284,'grass'],[170,-800,80,275,'via'],[300,-1010,70,266,'slope'],
+ [-216,-1130,26,252,'h1'],[396,-1240,25,238,'h2'],[-206,-1345,25,224,'h3'],[386,-1455,26,210,'h4'],[60,-1580,80,199,'ginkgo'],[180,-1790,80,190,'rail'],[160,-2330,110,170,'rail2'],
+ [-130,-2450,70,160,'fork'],[-280,-2650,66,150,'low'],[-90,-2810,62,140,'cut'],[-270,-2960,60,131,'wood'],
+ [276,-3040,26,118,'h5'],[-316,-3150,25,103,'h6'],[286,-3255,25,88,'h7'],[-316,-3365,26,74,'h8'],
+ [120,-3480,80,62,'terr'],[330,-3680,80,50,'terr2'],[150,-3900,80,39,'river'],[330,-4110,85,29,'field'],[200,-4340,110,20,'town'],[200,-4740,140,13,'shops'],[130,-5190,0,10]];
+const R=pass(CORNERS);export const POINTS=R.points,M=R.s,LEN=R.len,F=finder(R),lane=laner(F);
+export const FROM=95,TO=LEN-232,CUT=[M.ginkgo-FROM,M.cut-FROM],GUTTERS=gutters(R);
+/** where the railway runs beside the road (side 1 = right) */
+export const RAILS=[[M.rail+70,M.rail2-60,1],[M.town+90,LEN-6,1]],CROSS=[M.via+130,M.wood-70];
+export const OLD=1,GRASS=2;
+export const BRANCHES=[
+ {id:'old',name:'The Track Workers\' Road',hidden:false,lure:.45,width:5.4,wall:6.8,surface:'rough',points:lane(cutoff(R,M.fork-40,M.cut-30,{k:.8,side:0}))},
+ {id:'grass',name:'The Moonlit Path',width:4.4,wall:5.5,points:lane(cutoff(R,M.gate+70,M.grass-10,{k:.75,side:0}))}];

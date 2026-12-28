@@ -1,0 +1,2 @@
+import {touge} from './touge.js';import {GUTTERS as G,M} from '../tracks/shuden_layout.js';
+export default touge({id:'shuden',bend:(G[0].from+G[0].to)/2,back:34,flat:M.h4+150,flatSide:1,lift:0,cam:[38,-G[0].side*8.6,1.9],spray:['#94a4a8','#7a8a90','#aab8ba'],cols:[['#f0f0f2','#16181e'],['#2a6ad8'],['#e87a1e'],['#c8ccd4','#c82a24'],['#1f6a66']]});

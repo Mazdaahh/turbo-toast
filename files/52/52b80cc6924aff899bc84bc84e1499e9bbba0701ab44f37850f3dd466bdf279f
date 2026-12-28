@@ -14,7 +14,7 @@ export const home=k=>{put(k);k.film=null;k.grounded=true};
 export function settle(u,me,from){u=ease(u);const g=me.grid,s=Math.sin(g.h),c=Math.cos(g.h);return{p:mix3(from.p,[g.x+s*6.2,g.y+2.55,g.z+c*6.2],u),l:mix3(from.l,[g.x-s*6,g.y+1.15,g.z-c*6],u),f:lerp(from.f,62,u)}}
 /* ---------- films in the start line's own frame: x = right, y = up, z = metres behind the line (so -z is ahead) ---------- */
 // how long each song plays before it drops; the film starts it so that the drop falls on GO
-export const INTRO={coast:8.95,city:9.18,snow:9.55,dino:5.16,diner:4.34,haunt:5.4,casino:4.23,sky:4.88,space:8.4,toys:9.04,dune:9.04,maple:9.62,chip:8.4,site:10.38,park:11.55,storm:17.1,concert:14.05,rig:18.99,pinball:18.21,dream:18.8,kuromori:14.92,shirogane:15.2,asayake:12.52,raijin:13.93};
+export const INTRO={coast:8.95,city:9.18,snow:9.55,dino:5.16,diner:13.58,haunt:5.4,casino:13.42,sky:4.88,space:8.4,toys:9.04,dune:9.04,maple:9.62,chip:8.4,site:10.38,park:11.55,storm:17.1,concert:14.05,rig:18.99,pinball:18.21,dream:18.8,kuromori:14.92,shirogane:15.2,asayake:12.52,raijin:13.93,shuden:13.62,neon:15.45,amaoto:7.38};
 export const sz=(i,n=8)=>n==1?8:7+3.9*i;
 let frames=new WeakMap();const frame=tr=>{let f=frames.get(tr);if(!f){const a=tr.at(tr.s0||0,0);f={x:a.p.x,y:a.p.y,z:a.p.z,s:0,c:1};const h=Math.atan2(-a.t.x,-a.t.z);f.s=Math.sin(h);f.c=Math.cos(h);f.h=h;frames.set(tr,f)}return f};
 const world=(f,[x,y,z])=>[f.x+f.c*x+f.s*z,f.y+y,f.z-f.s*x+f.c*z];

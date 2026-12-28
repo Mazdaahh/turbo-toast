@@ -1,0 +1,17 @@
+// NEON ATTACK: a mountain that turned into a dance floor. Corners [x, z, radius, height, name]
+import {pass,gutters,finder,laner,cutoff} from './touge_road.js';
+export const CORNERS=[[0,130,0,300],[0,-250,120,299,'gate'],[220,-430,90,292,'arch'],[70,-650,72,284,'s1'],[320,-790,66,275,'s2'],[100,-960,64,266,'s3'],
+ [551,-1060,26,252,'h1'],[-31,-1170,25,238,'h2'],[561,-1275,25,224,'h3'],[-1,-1385,26,210,'h4'],[-200,-1455,90,201,'floor'],[-420,-1720,95,190,'mouth'],[-330,-1990,85,181,'pre'],
+ [40,-2300,100,158,'land'],[-60,-2530,75,148,'fork'],[150,-2690,66,138,'low'],[0,-2870,62,128,'out'],
+ [-491,-2960,26,114,'h5'],[81,-3070,25,100,'h6'],[-501,-3175,25,86,'h7'],[91,-3285,25,72,'h8'],[-501,-3395,26,60,'h9'],[81,-3500,26,48,'h10'],
+ [-230,-3610,85,40,'strip'],[-40,-3830,85,32,'club'],[-230,-4050,85,25,'club2'],[-60,-4290,100,18,'plaza'],[-150,-4600,120,13],[-90,-5000,0,10]];
+const R=pass(CORNERS);export const POINTS=R.points,M=R.s,LEN=R.len,F=finder(R),lane=laner(F);
+export const FROM=95,TO=LEN-232,CUT=[M.floor-70-FROM,M.out-FROM],GUTTERS=gutters(R);
+/** the tunnel with the dance floor, the jump right under the ball */
+export const FLOOR=[M.floor+60,M.mouth-70],HOLE=[M.pre+90,M.pre+225];
+export const LANE=1,VIP=2;
+export const BRANCHES=[
+ {id:'lane',name:'The Back Alley',hidden:false,lure:.45,width:5.4,wall:6.8,surface:'rough',points:lane(cutoff(R,M.fork-40,M.out-40,{k:.8}))},
+ {id:'vip',name:'The VIP Entrance',width:4.4,wall:5.5,points:lane(cutoff(R,M.arch+10,M.s3-20,{k:.75}))}];
+/** beats of the song in seconds */
+export {BEATS} from './neon_beats.js';

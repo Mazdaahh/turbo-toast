@@ -11,9 +11,11 @@ const TRACKS = {
   snow:    [150, 9.594104, 92.794104],
   results: [118, 4.061905, 28.468685],
   dino:    [138, 5.211497, 67.820181],
-  diner:   [164, 4.384354, 74.628254],
+  diner: [176, 13.630464, 46.357736],
+  cafe:    [164, 4.384354, 74.628254],   // The Diner (shop)
   haunt:   [132, 5.448639, 70.903175],
-  casino:  [168, 4.279819, 67.136961],
+  casino: [178, 13.477246, 56.623313],
+  lounge:  [168, 4.279819, 67.136961],   // the rat casino (menu)
   sky:     [146, 4.925601, 70.679025],
   space:   [142, 8.444807, 89.571565],
   barn:    [138, 10.428889, 93.907143],
@@ -40,9 +42,12 @@ const TRACKS = {
   shirogane: [160, 193.27, 255.05],
   asayake:   [159, 194.55, 239.25],
   raijin:    [163, 229.1, 295.05],
+  shuden:    [96, 196.4, 246.4],
+  neon:      [136, 201.18, 257.65],
+  amaoto:    [128, 168.7, 236.2],
   maple:   [124, 9.671519, 102.574739],
 };
-const ALIAS = { lounge: 'casino' };
+const ALIAS = {};
 const trackOf = id => !id ? null : Object.hasOwn(TRACKS, id) ? id : Object.hasOwn(ALIAS, id) ? ALIAS[id] : 'menu';   // unknown ids get the menu song
 // looped effects: [loop start, loop end, rpm the engine loops were made at]
 const LOOPS = {

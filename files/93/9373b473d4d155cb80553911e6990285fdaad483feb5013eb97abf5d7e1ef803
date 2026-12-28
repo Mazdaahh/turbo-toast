@@ -1,0 +1,274 @@
+// Audio runtime: recorded music with intro + seamless loop, one-shot effects, a cross-faded engine.
+// Everything is best effort: before init(), without Web Audio, or with files missing, every call is a silent no-op.
+// Files: assets/music/*.mp3, assets/sfx/*.mp3 (built by audio_build/). Optional window.AUDIO_BASE is put in front of the paths.
+
+// [bpm, loop start s, loop end s]: the bars before loop start are an intro that plays once. The audio continues past the
+// loop end, so the encoder's padding does not matter. Same numbers as assets/music/loops.json.
+const TRACKS = {
+  menu:    [160, 7.494104, 79.494104, 5.998],   // 4th: the drop. Only the very first title screen plays the build before it
+  coast:   [160, 8.994104, 86.994104],
+  city:    [130, 9.224875, 97.840249],
+  snow:    [150, 9.594104, 92.794104],
+  results: [118, 4.061905, 28.468685],
+  dino:    [138, 5.211497, 67.820181],
+  diner: [176, 13.630464, 46.357736],
+  cafe:    [164, 4.384354, 74.628254],   // The Diner (shop)
+  haunt:   [132, 5.448639, 70.903175],
+  casino: [178, 13.477246, 56.623313],
+  lounge:  [168, 4.279819, 67.136961],   // the rat casino (menu)
+  sky:     [146, 4.925601, 70.679025],
+  space:   [142, 8.444807, 89.571565],
+  barn:    [138, 10.428889, 93.907143],
+  pirate:  [138, 10.428889, 93.907143],
+  toys:    [132, 9.085011, 96.357732],
+  train:   [165, 10.175918, 91.630454],
+  candy:   [148, 8.102222, 85.940068],
+  garden:  [110, 10.903197, 98.175918],
+  reef:    [138, 10.428889, 93.907143],
+  forge:   [166, 10.114580, 91.078435],
+  dune:    [132, 9.085011, 96.357732],
+  chip:    [142, 8.444807, 89.571565],
+  lobby:   [108, 11.105215, 99.994104],
+  concert: [136, 14.112647, 56.465588],
+  rig:     [126, 19.042619, 64.756905],
+  pinball: [184, 18.255870, 59.995000],
+  dream:    [140, 18.852, 59.995],
+  storm:   [168, 18.565533, 115.708390],
+  park:    [124, 13.542494, 121.929592],
+  site:    [138, 12.168027, 109.559342],
+  under:   [160, 19.494104, 103.494104],
+  // whole songs by the player himself: they run from GO to the finish. Only a very late finisher hears the last part again
+  kuromori:  [159, 230.04, 290.3],
+  shirogane: [160, 193.27, 255.05],
+  asayake:   [159, 194.55, 239.25],
+  raijin:    [163, 229.1, 295.05],
+  shuden:    [96, 196.4, 246.4],
+  neon:      [136, 201.18, 257.65],
+  amaoto:    [128, 168.7, 236.2],
+  maple:   [124, 9.671519, 102.574739],
+};
+const ALIAS = {};
+const trackOf = id => !id ? null : Object.hasOwn(TRACKS, id) ? id : Object.hasOwn(ALIAS, id) ? ALIAS[id] : 'menu';   // unknown ids get the menu song
+// looped effects: [loop start, loop end, rpm the engine loops were made at]
+const LOOPS = {
+  eng1: [.12, 1.72, 1500], eng2: [.12, 1.52, 2700], eng3: [.12, 1.417664, 4300], eng4: [.12, 1.32, 6300], eng5: [.12, 1.223447, 8700],
+  screech: [.12, 1.72], wind: [.12, 3.12], gravel: [.12, 1.92],
+};
+const RACERS = ['axo', 'bot', 'owl', 'cac', 'pen', 'rac', 'raptor', 'rat', 'ali', 'pum', 'hen', 'frog', 'crab', 'tick', 'yeti', 'bee', 'mol'];
+const ONESHOTS = ['dream_fold', 'dream_blink', 'dream_growl', 'dream_slam', 'dream_creak', 'dream_tape', 'dream_wake', 'count', 'go', 'boost', 'pad', 'drift1', 'drift2', 'drift3', 'item_roll', 'item_get', 'throw', 'hit', 'spin', 'shield', 'zap',
+  'jump', 'land', 'bump', 'lap', 'finallap', 'finish_win', 'finish_lose', 'ui_move', 'ui_ok', 'ui_back', 'overtake', 'crowd',
+  'toast', 'buy', 'unlock', 'equip', 'denied', 'jam', 'pop', 'ghost', 'giant', 'toast3', 'brick', 'brick_hit', 'decoy', 'express', 'crash_soft', 'fall', 'splash', 'chute', 'stomp', 'stage', 'secret', 'hammer_warn', 'hammer_over', 'hammer_hit', 'spring', 'flour', 'whirl',
+  'roar', 'heli', 'metal', 'pin_coin', 'pin_power', 'pin_pull', 'pin_launch', 'pin_fire', 'pin_glass', 'pin_tilt', 'pin_nudge', 'pin_drop', 'pin_multi', 'train_in', 'train_door', 'train_out', 'chip', 'card', 'wheel_tick', 'wheel_ball', 'rat_run', 'casino_win', 'casino_lose', 'npc_brie', 'npc_gouda', 'npc_nibbles', 'npc_crust',
+  ...RACERS.flatMap(r => [`v_${r}_happy`, `v_${r}_hurt`])];
+const VARY = new Set(['throw', 'hit', 'land', 'bump', 'jump', 'boost', 'pad', 'crowd', 'zap', 'toast', 'jam', 'pop', 'crash_soft', 'stomp', 'chip', 'card', 'wheel_tick', 'npc_brie', 'npc_gouda', 'npc_nibbles', 'npc_crust', ...RACERS.flatMap(r => [`v_${r}_happy`, `v_${r}_hurt`])]); // tiny random pitch
+const BIG = { go: 1, hammer_warn: 1.2, hammer_hit: .8, lap: .8, finallap: 2.3, finish_win: 3.2, finish_lose: 2.4, unlock: 1, stage: 1.3, secret: 1.1, casino_win: 1.5 };  // seconds the music steps back for a stinger
+const FINAL_RATE = 1.07, MUSIC_LEVEL = .62, SFX_LEVEL = .9;
+
+let ctx = null, out, musicGain, stingGain, duckGain, duckLP, sfxGain, engGain;
+let want = null, cur = null, token = 0, hot = false, ducked = false, userStopped = false;
+const vol = { music: 1, sfx: 1 }, bytes = {}, buffers = {}, lastAt = {}, trackUse = [];
+let cued = null, voices = 0, eng = null, engWanted = false;
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const num = (v, d) => Number.isFinite(v) ? v : d;
+const url = p => ((typeof window !== 'undefined' && window.AUDIO_BASE) || '') + p;
+const pathOf = n => n[0] === '*' ? `assets/sfx/${n.slice(1)}.mp3` : TRACKS[n] ? `assets/music/${n}.mp3` : `assets/sfx/${n}.mp3`;
+const fxKey = n => TRACKS[n] ? '*' + n : n;          // an effect that shares its name with a track (chip) must not play the whole song
+const safe = fn => (...a) => { try { return fn(...a); } catch (e) { /* sound must never break the game */ } };
+
+// ---- files
+function fetchBytes(n) {
+  return bytes[n] ||= fetch(url(pathOf(n))).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).catch(() => { delete bytes[n]; return null; });
+}
+function getBuffer(n) {               // resolves to an AudioBuffer or null
+  if (!ctx) return Promise.resolve(null);
+  return buffers[n] ||= fetchBytes(n).then(b => b && new Promise(ok => {
+    const p = ctx.decodeAudioData(b.slice(0), x => ok(x), () => ok(null)); if (p && p.catch) p.catch(() => ok(null));
+  })).then(b => { if (b) buffers[n].ready = b; else delete buffers[n]; return b; });
+}
+const ready = n => buffers[n] && buffers[n].ready;
+function keepTracks(n) {              // decoded music is ~30 MB a track: keep the last three
+  const i = trackUse.indexOf(n); if (i >= 0) trackUse.splice(i, 1); trackUse.unshift(n);
+  const long = () => trackUse.reduce((a, k) => a + (buffers[k]?.ready?.duration || 0), 0);
+  while (trackUse.length > 3 || trackUse.length > 1 && long() > 420) delete buffers[trackUse.pop()];
+}
+
+// ---- music
+function looped(buf, l, dest, rate = 1) {
+  const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.loopStart = l[0]; s.loopEnd = l[1]; s.playbackRate.value = rate; s.connect(dest); return s;
+}
+function fadeOut(m, t) {
+  if (!m) return; const now = ctx.currentTime;
+  for (const [s, g] of [[m.src, m.gain], [m.heat, m.heatGain]]) if (s) {
+    g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(0, now + t); s.stop(now + t + .05);
+  }
+}
+function position(m, t) {             // where in the file track m is at context time t
+  let p = m.from || 0; const [a, b] = m.loop || TRACKS[m.id].slice(1);
+  for (const [time, rate] of m.rates) { if (time >= t) break; const next = m.rates.find(r => r[0] > time); p += ((next ? Math.min(next[0], t) : t) - time) * rate; }
+  return p < b ? p : a + (p - a) % (b - a);
+}
+async function startMusic(id, fade, intro = false) {
+  const my = ++token; hot = false;
+  if (!id) { fadeOut(cur, fade); cur = null; return; }
+  const buf = await getBuffer(id); if (my !== token || !ctx) return;
+  fadeOut(cur, fade); cur = null; if (!buf) { want = null; return; }          // missing file: a later call may try again
+  keepTracks(id);
+  const gain = ctx.createGain(), t0 = ctx.currentTime + .03, src = looped(buf, TRACKS[id].slice(1), gain);   // full level at once: every track opens with a hit
+  const from = intro ? 0 : TRACKS[id][3] || 0; gain.connect(stingGain); src.start(t0, from); cur = { id, src, gain, t0, from, rates: [[t0, 1]] };
+  if (LOOPS['heat_' + id]) getBuffer('heat_' + id);
+}
+function setRate(rate, t) {
+  cur.src.playbackRate.setValueAtTime(rate, t); cur.rates.push([t, rate]);
+}
+function goHot() {                    // last lap: fanfare over a ducked band, then faster + extra percussion in phase with the bars
+  const m = cur, at = ctx.currentTime + 1.95;
+  play('finallap', {});
+  setRate(FINAL_RATE, at);
+  const go = heat => {
+    if (!heat || cur !== m || !hot) return;
+    const l = LOOPS['heat_' + m.id], len = l[1] - l[0], t = Math.max(at, ctx.currentTime + .03), phase = (((position(m, t) - TRACKS[m.id][1]) % len) + len) % len;
+    m.heatGain = ctx.createGain(); m.heatGain.gain.value = .5; m.heatGain.connect(stingGain);
+    m.heat = looped(heat, l, m.heatGain, FINAL_RATE); m.heat.start(t, l[0] + phase);
+  };
+  if (LOOPS['heat_' + m.id]) getBuffer('heat_' + m.id).then(safe(go));
+}
+function sting(sec, depth = .35) {    // duck the band under a stinger
+  const g = stingGain.gain, now = ctx.currentTime;
+  g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(depth, now + .05); g.setValueAtTime(depth, now + sec * .7); g.linearRampToValueAtTime(1, now + sec);
+}
+
+// ---- one-shots
+function play(name, { vol: v = 1, pan = 0, rate = 1, duck = true } = {}) {
+  const now = ctx.currentTime;
+  if (now - (lastAt[name] ?? -9) < (name === 'finallap' ? 2 : .035) || voices > 26) return;
+  const buf = ready(fxKey(name)); if (!buf) { getBuffer(fxKey(name)); return; }        // not there yet: skip rather than play late
+  lastAt[name] = now; voices++;
+  const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf;
+  s.playbackRate.value = clamp(num(rate, 1), .25, 4) * (VARY.has(name) ? 1 + (Math.random() - .5) * .06 : 1);
+  g.gain.value = clamp(num(v, 1), 0, 2); s.connect(g);
+  if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = clamp(num(pan, 0), -1, 1); g.connect(p); p.connect(sfxGain); } else g.connect(sfxGain);
+  s.onended = () => { voices--; g.disconnect(); }; s.start();
+  if (duck && BIG[name]) sting(BIG[name]);
+}
+
+// ---- engine: five recorded-rpm loops, two sounding at a time, pitched to the wanted rpm
+const GEARS = [0, .2, .42, .68, 1.3], ENG = ['eng1', 'eng2', 'eng3', 'eng4', 'eng5'], LAYERS = ['screech', 'wind', 'gravel'];
+function engineStart() {
+  engWanted = true; if (eng || !ctx) return;
+  Promise.all([...ENG, ...LAYERS].map(getBuffer)).then(safe(bufs => {
+    if (!engWanted || eng || !bufs[0]) return;
+    const lp = ctx.createBiquadFilter(), bus = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1500; bus.gain.value = 0; bus.gain.linearRampToValueAtTime(1, ctx.currentTime + .4); lp.connect(bus); bus.connect(engGain);
+    const e = { lp, bus, rpm: 1500, last: ctx.currentTime, parts: {} };
+    [...ENG, ...LAYERS].forEach((n, i) => {
+      if (!bufs[i]) return;
+      const g = ctx.createGain(); g.gain.value = 0; g.connect(i < ENG.length ? lp : bus);
+      const s = looped(bufs[i], LOOPS[n], g); s.start(0, LOOPS[n][0] + Math.random()); e.parts[n] = { s, g };
+    });
+    eng = e;
+  }));
+}
+function engineStop() {
+  engWanted = false; const e = eng; eng = null; if (!e) return; const t = ctx.currentTime;
+  e.bus.gain.cancelScheduledValues(t); e.bus.gain.setTargetAtTime(0, t, .08); for (const k in e.parts) e.parts[k].s.stop(t + .5);
+  setTimeout(() => e.bus.disconnect(), 700);
+}
+function engineSet({ speed01 = 0, throttle = 0, boost = 0, drift = 0, offroad = 0, grounded = true, board = false, wind = 0 } = {}) {
+  if (!eng) return; eng.gale = num(+wind, 0);
+  const t = ctx.currentTime, dt = clamp(t - eng.last, 0, .1), sp = clamp(num(speed01, 0), 0, 1.3), th = clamp(num(+throttle, 0), 0, 1), bo = clamp(num(+boost, 0), 0, 1); eng.last = t;
+  let gi = 0; while (gi < 3 && sp >= GEARS[gi + 1]) gi++;                          // imaginary gearbox: revs drop at each change
+  const k = (sp - GEARS[gi]) / (GEARS[gi + 1] - GEARS[gi]);
+  let rpm = gi === 0 ? 1500 + 5600 * k + 900 * th * (1 - k) : 4300 + 700 * gi + 3200 * Math.min(1, k * (gi === 3 ? 1.6 : 1));
+  rpm = rpm * (.9 + .1 * th) + bo * 900 + (grounded ? 0 : 900 * th);               // unloaded in the air
+  eng.rpm += (clamp(rpm, 1400, 9800) - eng.rpm) * (1 - Math.exp(-dt * (rpm > eng.rpm ? 9 : 14)));
+  const set = (p, v, tc = .04) => p.setTargetAtTime(v, t, tc);
+  if (board) { hover(set, sp, th, bo, drift, offroad, grounded); return; }
+  for (let i = 0; i < 5; i++) {
+    const p = eng.parts[ENG[i]]; if (!p) continue;
+    const me = LOOPS[ENG[i]][2], lo = i ? LOOPS[ENG[i - 1]][2] : 0, hi = i < 4 ? LOOPS[ENG[i + 1]][2] : 1e9, r = eng.rpm;
+    const w = r <= me ? (i ? clamp((r - lo) / (me - lo), 0, 1) : 1) : (i < 4 ? clamp((hi - r) / (hi - me), 0, 1) : 1);
+    set(p.g.gain, Math.sqrt(w) * (.34 + .3 * th + .15 * bo)); set(p.s.playbackRate, clamp(r / me, .4, 2.5), .03);
+  }
+  set(eng.lp.frequency, 1100 + 3400 * th + 1500 * sp + 3500 * bo, .06);
+  const P = eng.parts, g = grounded ? 1 : 0, d = drift ? 1 : 0;
+  if (P.screech) { set(P.screech.g.gain, d * g * (offroad ? .06 : .26) * clamp(sp * 1.6, 0, 1), .06); set(P.screech.s.playbackRate, .88 + .25 * sp, .1); }
+  if (P.gravel) { set(P.gravel.g.gain, (offroad ? 1 : 0) * g * .75 * clamp(sp * 1.8, 0, 1), .06); set(P.gravel.s.playbackRate, .7 + .6 * sp, .1); }
+  if (P.wind) { set(P.wind.g.gain, (sp * sp * .16 + bo * .14) * (grounded ? 1 : 1.5) + eng.gale * .85, eng.gale ? .06 : .15); set(P.wind.s.playbackRate, .8 + .45 * sp + .3 * bo, .15); }
+}
+
+function hover(set, sp, th, bo, drift, offroad, grounded) {   // hoverboard: one engine loop pitched far up and muffled into a hum, plus air
+  const P = eng.parts, up = grounded ? 1 : 1.12;
+  for (const n of ENG) if (P[n]) set(P[n].g.gain, n === 'eng3' ? .1 + .05 * th + .05 * bo : 0, .08);
+  if (P.eng3) set(P.eng3.s.playbackRate, (1.7 + .9 * sp + .12 * th + .35 * bo) * up, .12);
+  set(eng.lp.frequency, 520 + 500 * sp + 350 * th + 900 * bo, .1);
+  if (P.screech) set(P.screech.g.gain, 0, .06);
+  if (P.gravel) set(P.gravel.g.gain, offroad && grounded ? .16 * clamp(sp * 1.8, 0, 1) : 0, .08);
+  if (P.wind) { set(P.wind.g.gain, .1 + .3 * sp + .2 * bo + (drift ? .22 : 0) + eng.gale * .75, .1); set(P.wind.s.playbackRate, .75 + .6 * sp + .3 * bo + (drift ? .35 : 0), .1); }
+}
+
+function applyDuck() {
+  const t = ctx.currentTime; duckGain.gain.setTargetAtTime(ducked ? .45 : 1, t, .08); duckLP.frequency.setTargetAtTime(ducked ? 750 : 20000, t, .08); engGain.gain.setTargetAtTime(ducked ? 0 : 1, t, .05);
+}
+function applyVolume() {
+  const t = ctx.currentTime; musicGain.gain.setTargetAtTime(vol.music ** 1.5 * MUSIC_LEVEL, t, .03); sfxGain.gain.setTargetAtTime(vol.sfx ** 1.5 * SFX_LEVEL, t, .03);
+}
+const wake = safe(() => { if (ctx && !userStopped && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {}); });
+
+export const audio = {
+  /** call from a click / key / touch handler; safe to call again */
+  init: safe(() => {
+    if (ctx) { wake(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ctx = new AC({ latencyHint: 'interactive' });
+    const G = (to, v = 1) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -9; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .16;
+    out = G(ctx.destination, .78); comp.connect(out);                              // the browser's compressor adds make-up gain: take it back
+    duckLP = ctx.createBiquadFilter(); duckLP.type = 'lowpass'; duckLP.frequency.value = 20000; duckLP.connect(comp);
+    musicGain = G(duckLP, 0); duckGain = G(musicGain); stingGain = G(duckGain); sfxGain = G(comp, 0); engGain = G(sfxGain);
+    applyVolume(); applyDuck(); wake();
+    document.addEventListener('visibilitychange', safe(() => { if (document.hidden) ctx.suspend().catch(() => {}); else wake(); }));
+    for (const e of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(e, wake, { passive: true });
+    if (want) startMusic(want.id, want.fade, want.intro);
+    ONESHOTS.forEach(n => getBuffer(fxKey(n))); [...ENG, ...LAYERS].forEach(getBuffer);
+    if (engWanted) engineStart();
+  }),
+  /** optional: fetch a track early (e.g. when the player highlights it in the menu) */
+  preload: safe(id => { id = trackOf(id); if (id) fetchBytes(id); }),
+  /** play a track, null = silence. Repeating the current id changes nothing unless restart is set */
+  music: safe((id, opt) => {
+    const { fade = .5, restart = false, intro = false } = opt || {};
+    id = trackOf(id);
+    if (want && want.id === id && !restart) { if (hot) audio.finalLap(false); return; }
+    want = { id, fade, intro }; if (ctx) startMusic(id, fade, intro).catch(() => {}); else if (id) fetchBytes(id);
+  }),
+  /** load and unpack a song beforehand, so that it can start on an exact moment. Never waits longer than ms */
+  ready: async (id, ms = 6000) => { try { id = trackOf(id); if (ctx && id) await Promise.race([getBuffer(id), new Promise(r => setTimeout(r, ms))]); } catch { /* then it starts when it can */ } },
+  /** the page is allowed to make sound (browsers wait for a first key or click, the installed game does not) */
+  running: () => ctx?.state === 'running',
+  /** seconds into the current song as heard right now, or null while nothing plays */
+  heard: id => ctx && cur && cur.id === id && ctx.state === 'running' ? Math.max(0, ctx.currentTime < cur.t0 ? 0 : position(cur, ctx.currentTime) - Math.min(.08, ctx.outputLatency || 0)) : null,
+  /** a long one-off sound that a picture has to follow: resolves true the moment it starts. cueStop fades it out */
+  cue: async (name, v = 1) => { try { const b = await getBuffer(fxKey(name)); if (!b || ctx.state !== 'running') return false; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = v; s.connect(g); g.connect(sfxGain); s.start(); cued = { s, g }; return true } catch { return false } },
+  cueStop: safe((t = .25) => { const c = cued; cued = null; if (!c) return; const n = ctx.currentTime; c.g.gain.setValueAtTime(c.g.gain.value, n); c.g.gain.linearRampToValueAtTime(0, n + t); c.s.stop(n + t + .02) }),
+  finalLap: safe(on => {
+    on = !!on; if (on === hot || !ctx || !cur) return; hot = on;
+    if (on) { goHot(); return; }
+    const t = ctx.currentTime; cur.src.playbackRate.cancelScheduledValues(t); cur.rates = cur.rates.filter(r => r[0] <= t); setRate(1, t);
+    if (cur.heat) { cur.heatGain.gain.setTargetAtTime(0, t, .1); cur.heat.stop(t + .6); cur.heat = null; }
+  }),
+  /** the song follows the map: on the next bar line it goes on from bar `bar` instead (Eye of the Storm: the quiet part begins when you reach the eye) */
+  jump: safe((id, bar, end) => {   // with `end` it then keeps going round between those two bars (The Last Concert: more of the band every stage)
+    const m = cur; if (!ctx || !m || m.id !== id) return; const now = ctx.currentTime, B = 240 / TRACKS[id][0], r = m.rates.filter(q => q[0] <= now + .05).at(-1)[1];
+    let d = (B - position(m, now) % B) / r; if (d < .05) d += B / r; const at = now + d, from = bar * B - .004, gain = ctx.createGain(), loop = end ? [bar * B - .005, end * B - .005] : TRACKS[id].slice(1), src = looped(ready(id) || m.src.buffer, loop, gain, r); gain.connect(stingGain);
+    m.gain.gain.setValueAtTime(1, at - .02); m.gain.gain.linearRampToValueAtTime(0, at + .25); m.src.stop(at + .3); src.start(at, from); cur = { id, src, gain, t0: at, from, loop, rates: [[at, r]] };
+  }),
+  /** true while paused: music drops back and turns muffled, engine goes quiet */
+  duck: safe(on => { ducked = !!on; if (ctx) applyDuck(); }),
+  sfx: safe((name, opt) => { if (ctx && ctx.state === 'running') play(name, opt || {}); }),
+  engine: { start: safe(engineStart), stop: safe(engineStop), set: safe(o => engineSet(o || {})) },
+  volume: safe(({ music, sfx } = {}) => { vol.music = clamp(num(music, vol.music), 0, 1); vol.sfx = clamp(num(sfx, vol.sfx), 0, 1); if (ctx) applyVolume(); }),
+  suspend: safe(() => { userStopped = true; if (ctx) ctx.suspend().catch(() => {}); }),
+  resume: safe(() => { userStopped = false; wake(); }),
+  /** for debugging */
+  state: () => ({ ctx: ctx && ctx.state, music: cur && cur.id, hot, pos: cur ? position(cur, ctx.currentTime) : 0, loaded: Object.keys(buffers).filter(ready).length, voices, rpm: eng && eng.rpm }),
+};

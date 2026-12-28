@@ -1,0 +1,33 @@
+// Night light for the touge maps. Every lamp along the road is drawn once into a picture of the whole mountain seen from above; each surface looks up
+// how much light falls on it. So hundreds of lamps cost nothing, and there is no limit on their number. Headlights are added on top of it.
+import {T} from '../util.js';
+export const HEAD=8;
+export function lightField({scene,tr,lamps,pad=70,px=1.1,far=.0}){
+ let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,y0=1e9,y1=-1e9;for(const L of lamps){const r=L.r+4;x0=Math.min(x0,L.x-r);x1=Math.max(x1,L.x+r);z0=Math.min(z0,L.z-r);z1=Math.max(z1,L.z+r);y0=Math.min(y0,L.y);y1=Math.max(y1,L.y)}y0-=2;y1+=2;
+ px=Math.max(px,(x1-x0)/4000,(z1-z0)/4000);const W=Math.ceil((x1-x0)/px),H=Math.ceil((z1-z0)/px),F=new Float32Array(W*H*3),A=new Float32Array(W*H),Q=new Float32Array(W*H);
+ for(const L of lamps){const c=new T.Color(L.c),R=L.r*1.25,i0=Math.max(0,Math.floor((L.x-R-x0)/px)),i1=Math.min(W-1,Math.ceil((L.x+R-x0)/px)),j0=Math.max(0,Math.floor((L.z-R-z0)/px)),j1=Math.min(H-1,Math.ceil((L.z+R-z0)/px));
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const d=Math.hypot(x0+(i+.5)*px-L.x,z0+(j+.5)*px-L.z)/L.r;if(d>1.25)continue;const o=j*W+i,k=d<1?(1-d*d)**2*.55+(1-d)**2*.45:0,w=k*L.k+.002*(1.25-d);F[o*3]+=c.r*k*L.k;F[o*3+1]+=c.g*k*L.k;F[o*3+2]+=c.b*k*L.k;A[o]+=L.y*w;Q[o]+=w}}
+ const D=new Uint8Array(W*H*4),M=2;for(let o=0;o<W*H;o++){for(let q=0;q<3;q++)D[o*4+q]=Math.min(255,Math.sqrt(Math.min(M,F[o*3+q])/M)*255);D[o*4+3]=Q[o]?((A[o]/Q[o]-y0)/(y1-y0))*255:0}
+ const t=new T.DataTexture(D,W,H,T.RGBAFormat);t.magFilter=t.minFilter=T.LinearFilter;t.needsUpdate=true;
+ const U={tlM:{value:t},tlO:{value:new T.Vector4(x0,z0,1/(W*px),1/(H*px))},tlY:{value:new T.Vector3(y0,y1-y0,M)},tlE:{value:new T.Vector2(1/W,1/H)},tlK:{value:2.3},tlP:{value:[...Array(HEAD)].map(()=>new T.Vector4())},tlD:{value:[...Array(HEAD)].map(()=>new T.Vector3(0,0,-1))},tlC:{value:new T.Color('#fff0d0')}};
+ const done=new WeakSet(),noPoint=T.ShaderChunk.lights_fragment_begin.replace('( NUM_POINT_LIGHTS > 0 )','( 0 > 1 )');
+ const fn=s=>{Object.assign(s.uniforms,U);s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 tlW;').replace('#include <fog_vertex>',`#include <fog_vertex>
+{vec4 q=vec4(transformed,1.);
+#ifdef USE_INSTANCING
+q=instanceMatrix*q;
+#endif
+tlW=(modelMatrix*q).xyz;}`);
+  s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+varying vec3 tlW;uniform sampler2D tlM;uniform vec4 tlO;uniform vec3 tlY,tlC;uniform vec2 tlE;uniform float tlK;uniform vec4 tlP[${HEAD}];uniform vec3 tlD[${HEAD}];
+float tlL(vec2 u){vec3 c=texture2D(tlM,u).rgb;return dot(c*c,vec3(.33));}`).replace('#include <lights_fragment_begin>',noPoint).replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+{vec3 N=inverseTransformDirection(normal,viewMatrix),add=vec3(0.);vec2 u=(tlW.xz-tlO.xy)*tlO.zw;
+ if(u.x>0.&&u.y>0.&&u.x<1.&&u.y<1.){vec4 m=texture2D(tlM,u);vec3 c=m.rgb*m.rgb*tlY.z*tlK;float l=dot(c,vec3(.33));
+  if(l>.002){float h=tlW.y-(m.a*tlY.y+tlY.x);vec2 e=tlE*2.5;vec2 g=vec2(tlL(u+vec2(e.x,0.))-tlL(u-vec2(e.x,0.)),tlL(u+vec2(0.,e.y))-tlL(u-vec2(0.,e.y)))*tlY.z/(l+.03);
+   vec3 D=normalize(vec3(g.x*2.4,max(.12,(7.6-h)*.16),g.y*2.4));float v=(1.-.94*smoothstep(5.2,8.6,h))*smoothstep(-9.,-1.,h);add+=c*v*(.16+.84*max(0.,dot(N,D)));}}
+ vec3 hd=vec3(0.);for(int i=0;i<${HEAD};i++){vec4 p=tlP[i];if(p.w<.01)continue;vec3 d=tlW-p.xyz;float z=dot(d,tlD[i]);if(z<.2||z>62.)continue;vec3 q=d-tlD[i]*z;q.y*=q.y>0.?2.6:1.2;float w=1.3+z*.2,k=exp(-dot(q,q)/(w*w))*smoothstep(.5,5.,z)*(1.-smoothstep(20.,62.,z))*1.7;hd+=tlC*p.w*k*(.3+.7*max(0.,-dot(N,normalize(d))))*(N.y>.6?1.:.5);}
+ float hm=max(hd.r,.0001);hd*=min(1.,(.8+.4*(1.-exp(-hm)))/hm);add+=hd;add*=1./(1.+.42*max(0.,dot(add,vec3(.33))-.35));
+ reflectedLight.indirectDiffuse+=diffuseColor.rgb*add;}`)};
+ const dress=o=>{o.traverse(m=>{if(!m.isMesh)return;for(const k of[].concat(m.material||[])){if(done.has(k)||!k.isMeshStandardMaterial||k.userData.noLamp)continue;done.add(k);const f=k.onBeforeCompile,c=k.customProgramCacheKey();k.onBeforeCompile=function(s,r){f.call(this,s,r);fn(s)};k.customProgramCacheKey=()=>c+'|lampmap';k.needsUpdate=true}});return o};
+ /** headlights of up to eight karts */
+ const head=(karts,on=1)=>{for(let i=0;i<HEAD;i++){const k=karts?.[i],p=U.tlP.value[i];if(!k||k.fall>0||k.film?.hide){p.w=0;continue}const s=Math.sin(k.h),c=Math.cos(k.h),t=k.tl||(k.tl={y:0});const o=k.car?2.4:.9;p.set(k.x-s*o,k.y+.75,k.z-c*o,on);t.y+=((k.ty||0)-t.y)*.2;U.tlD.value[i].set(-s,t.y-.035,-c).normalize()}};
+ return{U,dress,head,W,H}}

@@ -1,2 +1,2 @@
 // written by desktop/release.py
-export const BUILD = '0.14.1';
+export const BUILD = '0.15.0';

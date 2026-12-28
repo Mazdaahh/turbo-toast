@@ -1,0 +1,272 @@
+// Race simulation: driving, drifting, AI drivers, items, laps. No rendering in here.
+// Karts move on the track surface; heading h is a rotation about Y (0 = facing -Z, positive = left).
+import {boosts} from './boosts.js';
+import {T} from './util.js';import {Hazards} from './hazards.js';import {hazardsFor,TOAST_EVERY,STEER,BOARD} from './tuning.js';
+export const TUNE={top:28.5,topStat:.55,accel:19.8,accelStat:2.1,turn:1.13,turnStat:.045,driftTurn:1.075,driftTop:1.04,highSpeed:.31,driftBase:.94,driftSteer:.54,gravity:24,offroad:.56,boostTop:1.34,boostAccel:52,charge:[.55,1.25,2.15],turbo:[.65,1.15,1.8],padTime:.95,radius:1.15};
+export const ITEMS=['rocket','boost','triple','oil','shield','zap','magnet','jam','popcorn','ghost','giant','toast3','decoy','express','spring','flour','whirl','hammer'];
+export const SPEEDS=[{id:'simmer',name:'Simmer',k:.98},{id:'sizzle',name:'Sizzle',k:1.15},{id:'scorch',name:'Scorch',k:1.34}];
+// item odds by race position, from leader to last
+export const FLY=5.1; // how long the camera looks round a map before 3-2-1
+export const ODDS={rocket:[0,3,3,3,2,1],boost:[2,3,3,2,2,1],triple:[0,0,1,2,3,3],oil:[2.5,2,1,1,0,0],shield:[2,2.5,2,1,1,.5],zap:[0,0,0,0,1,1.5],magnet:[0,1,2,2,2,1],
+ jam:[0,1,2,2,1,1],popcorn:[2,2,3,3,2,1],ghost:[1.5,1.5,1,2,2,1],giant:[0,0,0,1,2.5,3],toast3:[2,3,3,2,1,0],decoy:[2.5,2,1,0,0,0],express:[0,0,0,0,1,3.5],
+ spring:[2.5,2,1.5,1,1,0],flour:[2.5,2,1.5,1,0,0],whirl:[0,1,2,2,2,1],hammer:[0,0,0,0,1,2.5]};
+const HAMMER={first:14,rest:26,over:1.7,slam:.2,flat:3}; // seconds: none before / between two, how long it hangs over the leader, the fall, how long you stay flat
+const DIFF=[{pace:.885,skill:.35,band:.05,items:.6},{pace:.94,skill:.7,band:.06,items:.85},{pace:1.015,skill:1,band:.07,items:1}];
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),ang=a=>Math.atan2(Math.sin(a),Math.cos(a)),lerp=(a,b,t)=>a+(b-a)*t;
+
+// Smoothest path around the lap inside the road edges, as a lateral offset per metre.
+// Works for the closed main road and for a fork (open ends); keeps further away from an edge without a wall.
+export function racingLine(tr){const N=tr.N,L=new Float32Array(N),K=9,hi=new Float32Array(N),lo=new Float32Array(N),ix=i=>tr.closed?(i+N)%N:Math.min(N-1,Math.max(0,i));for(let i=0;i<N;i++){const w=tr.wa[i];hi[i]=w-(tr.drop(i,1)?3.4:2.1);lo[i]=-w+(tr.drop(i,-1)?3.4:2.1)}
+ const X=i=>tr.p[i].x+tr.r[i].x*L[i],Z=i=>tr.p[i].z+tr.r[i].z*L[i];
+ for(let it=0;it<260;it++)for(let i=0;i<N;i++){if(!tr.closed&&(i<K||i>=N-K))continue;const a=ix(i-K),b=ix(i+K),mx=(X(a)+X(b))/2-tr.p[i].x,mz=(Z(a)+Z(b))/2-tr.p[i].z;L[i]=clamp(lerp(L[i],mx*tr.r[i].x+mz*tr.r[i].z,.5),lo[i],hi[i])}
+ const C=new Float32Array(N);for(let i=0;i<N;i++){const a=ix(i-K),b=ix(i+K);if(a==i||b==i)continue;const h1=Math.atan2(X(i)-X(a),Z(i)-Z(a)),h2=Math.atan2(X(b)-X(i),Z(b)-Z(i)),d=Math.hypot(X(b)-X(a),Z(b)-Z(a))/2;C[i]=-ang(h2-h1)/d}
+ return{lat:L,curv:C}}
+// Falling off: seconds of free fall, then the toast-chute sets the kart down where it left the road
+export const FALL=2.25,LIFT=1.25;
+
+export class Race{
+ // entrants: [{id,stats,human}] in grid order. mode 'race' | 'time' | 'demo'
+ constructor(track,def,{entrants,laps=3,difficulty=1,mode='race',speed=1,emit=()=>{},random=Math.random,net='',meIndex=-1,film=true}){
+  this.spins=random()*4|0; // the roulette maps: first draw from the dice, so server and clients agree
+  // net: '' alone on this PC, 'server' the referee, 'client' a player's own copy that follows the referee (no AI, no dice of its own)
+  this.sprint=track.sprint;this.run=track.run;if(track.sprint)laps=1; // one run from one end of the road to the other
+  Object.assign(this,{net,nid:0,track,def,laps,mode,emit,rnd:random,D:DIFF[difficulty],time:0,clock:-3.6,started:false,over:false,sk:SPEEDS[speed].k,stage:1});this.haz=new Hazards(track,mode=='tutorial'?[]:hazardsFor(def,difficulty));this.steerK=STEER[1];
+  this.stageAt=-99;this.cueAt=(def.cues||[]).map(()=>-99);this.line=track.line||(track.line=racingLine(track));for(const B of track.branches)if(!B.hidden&&!B.line)B.line=racingLine(B);
+  this.pads=[...(def.pads||[]),...boosts(track,def)].map(p=>({...p}));this.ramps=(def.ramps||[]).map(r=>{r={len:6.5,h:1.15,road:0,...r};const R=track.road(r.road);r.p=R.at(r.s).p;r.ix=R.ix(Math.round(R.wrap(r.s)/R.step));return r});
+  this.crystals=[];if(mode!='time')(def.items||[]).forEach((r,row)=>{const R=track.road(r.road||0),w=R.W(r.s),n=r.n||(w>11?5:4);for(let j=0;j<n;j++){const f=(j/(n-1)*2-1)*.66,a=R.at(r.s,f*w,1.1);this.crystals.push({road:r.road||0,s:R.wrap(r.s),lat:f*w,p:a.p,t:0,row,j:j%4})}});
+  this.rockets=[];this.oils=[];this.bombs=[];this.slices=[];this.movers=[];this.hamT=HAMMER.first;
+  this.toast=[];const rows=def.toast||autoToast(track,this.line),hides=p=>track.branches.some(B=>{if(!B.hidden)return false;const n=B.nearMain(p.x,p.z);return n.d<B.wl[n.i]+2&&Math.abs(n.y-p.y)<4}); // no toast in or beside a hidden route: it would give it away
+  for(const t of rows){const R=track.road(t.road||0);if(R.hidden)continue;for(let i=0;i<t.n;i+=def.toastAll?1:TOAST_EVERY){const S=t.s+i*(t.gap||3),a=R.at(S,(t.lat||0)+((t.to??t.lat??0)-(t.lat||0))*i/Math.max(1,t.n-1),.75);if(hides(a.p))continue;this.toast.push({road:t.road||0,s:R.wrap(S),p:a.p,t:0})}}
+  this.karts=entrants.map((e,i)=>{const s=mode=='time'?-8:-7-i*3.9,lat=mode=='time'?0:(i%2?1:-1)*Math.min(5,track.W(track.s0+s)*.36),a=track.at(track.s0+s,lat);
+   const k={i,id:e.id,human:!!e.human,ai:!e.human,steerK:e.steerK,stats:{offroad:0,...e.stats},board:!!e.board,x:a.p.x,y:a.p.y,z:a.p.z,h:Math.atan2(-a.t.x,-a.t.z),v:0,vy:0,push:0,grounded:true,air:0,prog:s,lap:0,loc:null,steer:0,
+    drift:0,charge:0,level:0,slide:0,boost:0,boostPow:0,spin:0,spinT:0,inv:0,shield:0,zap:0,magnet:0,draft:0,off:false,trick:false,stall:0,ghost:0,giant:0,express:0,jam:0,slow:0,slip:0,toast:0,took:0,plan:null,asked:[],hazT:0,item:null,count:0,roll:0,next:null,cool:0,
+    place:i+1,done:false,finish:0,lapStart:0,laps:[],wrong:0,stuck:0,pressed:false,gasAt:null,
+    spinDur:1,dr:0,yaw:0,rev:0,jumped:false,hop:false,wantDrift:false,itemHeld:false,press:0,resetHeld:false,glide:false,wallT:0,padT:0,fall:0,safeS:0,safeR:0,bumpT:0,tt:0,bot:false,lastLapPlace:0,gear:null,trail:null,
+    bias:(random()-.5)*2.2,wob:random()*9,mood:0,useAt:0,skill:this.D.skill*(.85+random()*.25),pace:this.D.pace+(random()-.5)*.024-(mode=='demo'?.02:0),in:{steer:0,gas:0,brake:0,drift:false,item:false,look:false,reset:false}};
+   k.loc=track.locate(k.x,k.z,null);k.loc.road=0;k.loc.ms=k.loc.s;k.safeS=k.loc.s;return k});
+  // a map can open with a film of its own (def.arrive): the clock starts that much earlier and every racer's place is a plain function of it
+  this.arr=film&&def.arrive&&mode!='demo'&&mode!='tutorial'?def.arrive.secs:0;this.clock-=this.arr;if(this.arr)for(const k of this.karts){k.grid={x:k.x,y:k.y,z:k.z,h:k.h};def.arrive.pose(0,k,this.karts.length)}
+  // online the look round the map belongs to the race clock too: everybody sees all of it at the same moment, nobody can skip it
+  this.fly=net&&mode=='race'&&!this.arr?FLY:0;this.clock-=this.fly;
+  if(mode=='time')for(const k of this.karts){k.item='triple';k.count=3}
+  this.haz.update(0,0); // everything stands where it belongs while the film runs
+  this.me=this.karts[meIndex]||this.karts.find(k=>k.human)||this.karts[0]}
+ // the human the bots measure themselves against
+ lead(){if(!this.net)return this.me;let b=null;for(const k of this.karts)if(!k.ai&&(!b||k.prog>b.prog))b=k;return b||this.karts[0]}
+ // tangent / right vector of the road under a kart
+ tan(k){return this.track.road(k.loc.road).t[k.loc.i]} rgt(k){return this.track.road(k.loc.road).r[k.loc.i]}
+ // A road that closes (shut: [stages]) lets racers in for B.grace seconds longer, so its gate never drops in front of anyone
+ openAt(B,n){return B.from<=n&&B.until>=n&&!(B.shut&&B.shut.includes(n))&&!(B.wheel&&n>1&&((this.spins>>(n-2))&1)!=B.wheel-1)}
+ /** when the clock of a road that opens or falls apart started: the lap change, or the moment the leader passed def.cues[i]. Infinity: not yet */
+ since(B){const c=B.flood?.cue;return c==null||!this.cueAt?this.stageAt:(this.stage>2||this.sprint)&&this.cueAt?.[c]>0?this.cueAt[c]:Infinity}
+ openNow(B){return this.openAt(B,this.stage)&&!(B.flood&&this.stage>1&&!this.openAt(B,this.stage-1)&&this.time<this.since(B)+B.flood.fall*(B.flood.pace?this.beat:1))||B.grace>0&&this.time<this.stageAt+B.grace&&this.stage>1&&this.openAt(B,this.stage-1)}
+ // height of whatever swallows a closed road. It creeps up long after the last racer could enter and is hidden far below otherwise
+ level(B){const F=B.flood;if(!F)return-1e9;const shut=!this.openAt(B,this.stage),t=this.time-this.stageAt,u=clamp((t-F.wait)/F.rise),was=this.stage>1&&!this.openAt(B,this.stage-1);return shut?lerp(F.low,F.high,was?1:u):was?lerp(F.high,F.low,clamp(t/F.fall)):F.low}
+ /** is there anything to pick up on road r? A route that is not open (yet, or any more) has no boosts, toast, crystals or obstacles on it; one that is
+  * falling apart keeps them until it goes */
+ usable(r){if(!r)return true;const B=this.track.road(r);return this.openNow(B)||B.crumble>0&&this.stage>1&&!this.openAt(B,this.stage)&&this.openAt(B,this.stage-1)&&this.time<this.since(B)+B.crumble*(B.flood?.pace?this.beat:1)}
+ /** big scenes on the last lap are timed to the leader: a faster speed class sees them sooner */
+ get beat(){return 1.15/this.sk}
+ // which road is the kart on now? Staying on the current one wins; leaving its edge looks for another road that covers the spot
+ where(k){const tr=this.track,o=k.loc,R=tr.road(o.road),l=R.locate(k.x,k.z,o.i);l.road=o.road;l.ms=o.road?tr.mainS(R,l.s):l.s;
+  if(!o.road&&k.glide)for(const B of tr.branches)if(B.lift&&this.openNow(B)){const d=tr.gap(l.s-B.s0);if(d<30){const q=B.locate(k.x,k.z,B.ix(Math.round(d/B.step)));q.road=B.path;q.ms=tr.mainS(B,q.s);this.say('enter',k,B);return q}}
+  if(!o.road){if(Math.abs(l.lat)>R.wl[l.i]-1)for(const B of tr.branches){if(B.lift||!this.openNow(B)||tr.gap(l.s-B.s0+30)>B.span+60)continue;const q=B.locate(k.x,k.z,null);if(!q.over&&Math.abs(q.lat)<=B.wl[q.i]-.8&&Math.abs(q.y-k.y)<3){q.road=B.path;q.ms=tr.mainS(B,q.s);if(B.hidden)this.say('enter',k,B);return q}}}
+  else{const m=tr.locate(k.x,k.z,Math.round(l.ms/tr.step)%tr.N),e=Math.abs(m.lat),nearEnd=l.s<34&&!R.lift||l.s>R.len-34;if(Math.abs(m.y-k.y)<3&&(e<tr.wl[m.i]-2.4||(e<=tr.wl[m.i]-1&&(l.over||Math.abs(l.lat)>R.wl[l.i]-1)))&&(nearEnd||l.over)){m.road=0;m.ms=m.s;return m}}
+  return l}
+ // move something `ds` metres along the roads
+ advance(o,ds){const tr=this.track;if(o.road){const B=tr.road(o.road);o.s+=ds;o.prog+=ds*B.span/B.len;if(o.s>B.len){o.s=tr.wrap(B.s1+o.s-B.len);o.road=0}else if(o.s<0){o.s=tr.wrap(B.s0+o.s);o.road=0}}else{const was=o.s;o.s=tr.wrap(o.s+ds);o.prog+=ds;const g=o.target;if(ds>0&&g&&g.loc.road){const B=tr.road(g.loc.road);if(tr.gap(B.s0-was)<=ds){o.road=B.path;o.s=0}}}}
+ top(k){return(TUNE.top+(k.stats.speed-3)*TUNE.topStat)*this.sk}
+ solid(k){return k.ghost<=0&&k.express<=0}
+ say(n,k,x){this.emit(n,k,x)}
+ giveBoost(k,t,pow=1){if(k.boost<=0||pow>=k.boostPow)k.boostPow=pow;k.boost=Math.max(k.boost,t);this.say('boost',k,{t,pow})}
+ hit(k,kind,by){if(k.done&&this.mode!='demo'||k.fall>0)return false;if(k.inv>0||k.spinT>0||k.ghost>0||k.express>0||k.giant>0&&kind!='giant')return false;k.took++;if(k.shield>0){k.shield=0;k.inv=.8;this.say('blocked',k,{kind});return false}
+  k.spinT=kind=='zap'?.75:1.15;k.spinDur=k.spinT;k.spin=0;k.inv=k.spinT+1.6;k.drift=0;k.charge=0;k.level=0;k.boost=0;k.v*=kind=='zap'?.55:.3;if(kind=='rocket')k.vy=5.5,k.grounded=false;this.say('hit',k,{kind,by});return true}
+ // metres past the lip of ramp r (negative: before it). At a fork a kart can already count as being on the other road while it still drives over this ramp
+ lip(r,l,x,z){if(r.road==l.road)return l.s-r.s;if((x-r.p.x)**2+(z-r.p.z)**2>900)return null;const R=this.track.road(r.road),m=R.locate(x,z,r.ix);return m.over||Math.abs(m.lat)>R.wl[m.i]||Math.abs(m.y-l.y)>2?null:m.s-r.s}
+ groundY(l,x,z){let y=l.y;for(const r of this.ramps){const d=this.lip(r,l,x,z);if(d!=null&&d>=-r.len&&d<=0)y+=r.h*(1+d/r.len)}return y}
+ // over the edge (or caught by the lava): fall, then get set down on the road near that spot, facing the right way
+ drop(k,why='fall'){if(k.fall>0)return;k.glide=false;{const Q=this.track.road(k.loc.road),h=Q.ho[k.loc.i]&&Q.holes.find(h=>k.loc.s>=h.from-2&&k.loc.s<=h.to+2);if(h){k.safeS=Math.min(Q.len-6,h.to+5);k.safeR=k.loc.road;const B=!k.loc.road&&this.track.branches.find(B=>B.lift&&this.openNow(B)&&Math.abs(B.s0-h.from)<9);if(B){k.safeR=B.path;k.safeS=B.holes[0].to+5}}}k.fall=FALL;k.drift=0;k.charge=0;k.level=0;k.boost=0;k.spinT=0;k.spin=0;k.trick=k.jumped=k.hop=false;k.grounded=false;k.push=0;k.giant=0;k.express=0;this.say('fall',k,why)}
+ falling(k,dt){const tr=this.track,was=k.fall;k.fall=Math.max(0,k.fall-dt);k.steer*=.9;k.slide*=.9;k.dr=0;k.yaw=0;
+  if(k.fall>LIFT){k.vy-=TUNE.gravity*dt;k.v*=1-dt*.8;k.x-=Math.sin(k.h)*k.v*dt;k.z-=Math.cos(k.h)*k.v*dt;k.y+=k.vy*dt;return}
+  const B=tr.road(k.safeR);if(k.safeR&&!this.openNow(B)&&(B.flood||B.crumble>0)){k.safeS=B.s0;k.safeR=0}const R=tr.road(k.safeR),u=k.fall/LIFT,a=R.at(k.safeS,0,6*u*u*(3-2*u));k.x=a.p.x;k.y=a.p.y;k.z=a.p.z;k.h=Math.atan2(-a.t.x,-a.t.z);k.v=0;k.vy=0;
+  if(was>LIFT){const l=R.locate(k.x,k.z,null);l.road=k.safeR;l.ms=l.road?tr.mainS(R,l.s):l.s;this.go(k,l);this.say('rescue',k)}
+  if(k.fall<=0){k.v=9;k.grounded=true;k.inv=1.4;k.stuck=0;k.air=0;this.say('land',k,3)}}
+ // new spot on the lap: progress follows
+ go(k,l){const tr=this.track;let ds=l.ms-k.loc.ms;if(ds>tr.len/2)ds-=tr.len;if(ds<-tr.len/2)ds+=tr.len;k.prog+=ds;k.loc=l}
+ respawn(k){if(k.fall>0)return;const l=k.loc,R=this.track.road(l.road),a=R.at(l.s,clamp(l.lat,-R.wa[l.i]*.5,R.wa[l.i]*.5),2.2);k.x=a.p.x;k.y=a.p.y;k.z=a.p.z;k.h=Math.atan2(-a.t.x,-a.t.z);k.v=4;k.vy=0;k.push=0;k.drift=0;k.grounded=false;k.inv=1.5;k.stuck=0;this.say('respawn',k)}
+ // seconds into the shared look round the map, or -1
+ get flying(){return this.fly&&!this.started&&this.clock<-3.6?this.clock+3.6+this.fly:-1}
+ // seconds into the opening film, or -1
+ get film(){return this.arr&&!this.started&&this.clock<-3.6?this.clock+3.6+this.arr:-1}
+ step(dt){const was=this.clock;this.clock+=dt;
+  if(this.arr&&was<-3.6){const T=this.film;for(const k of this.karts){this.def.arrive.pose(T<0?1e3:T,k,this.karts.length);if(T<0)k.film=null;k.pressed=k.in.drift}if(T>=0)return}
+  for(const n of[3,2,1])if(was<-n&&this.clock>=-n)this.say('count',null,n);
+  if(!this.started&&this.clock>=0){this.started=true;this.say('go',null);for(const k of this.karts){if(k.ai){if(this.net!='client'&&this.rnd()<k.skill*.6)this.giveBoost(k,.7,.7)}else if(k.gasAt!=null){const e=-k.gasAt;if(e>.12&&e<.95){this.giveBoost(k,1.15,1);this.say('perfect',k)}}}}
+  if(this.started)this.time+=dt;
+  this.haz.stage=this.stage;this.haz.update(dt,this.time);
+  for(const k of this.karts){if(this.net){const r=k.in.reset;if(r&&!k.resetHeld&&this.started&&!k.done&&!k.ai)this.respawn(k);k.resetHeld=!!r}if(this.net=='client'){if(k==this.me&&!k.done&&!k.ai&&k.express>0)this.steer4(k,dt)}else if(k.ai&&!k.human){k.tt=(k.tt||0)-dt;if(k.tt<1e-5){k.tt=Math.max(0,k.tt+1/60);this.think(k,1/60)}}else if(k.done||k.bot)this.think(k,dt);else if(k.express>0)this.steer4(k,dt);this.drive(k,dt)}
+  this.bumps(dt);this.dangers(dt);this.pickups(dt);this.weapons(dt);this.rank();if(this.stage>2||this.sprint&&this.started)for(let i=0;i<this.cueAt.length;i++)if(this.cueAt[i]<0){const at=this.sprint?this.def.cues[i]-this.track.s0:(this.laps-1)*this.track.len+this.def.cues[i];if(this.karts.some(k=>k.prog>=at))this.cueAt[i]=this.time}
+  if(!this.over&&this.karts.filter(k=>k.human).every(k=>k.done)&&this.mode!='demo'){this.over=true;this.say('over',this.me)}}
+ inGutter(k){const s=k.loc.s,l=k.loc.lat;for(const g of this.def.gutters)if(s>=g.from&&s<=g.to){const u=this.track.W(s),q=l*g.side+(k.drift?.2:0);return q>u-1.95&&q<u+.7}return false}
+ drive(k,dt){const I=k.in,Tn=TUNE,tr=this.track,RD=tr.road(k.loc.road);if(k.boost>0)k.boost=Math.max(0,k.boost-dt);if(k.inv>0)k.inv=Math.max(0,k.inv-dt);if(k.shield>0)k.shield=Math.max(0,k.shield-dt);if(k.dust>0)k.dust=Math.max(0,k.dust-dt);if(k.flat>0)k.flat=Math.max(0,k.flat-dt);if(k.zap>0)k.zap=Math.max(0,k.zap-dt);if(k.magnet>0)k.magnet=Math.max(0,k.magnet-dt);if(k.stall>0)k.stall=Math.max(0,k.stall-dt);if(k.cool>0)k.cool=Math.max(0,k.cool-dt);if(k.ghost>0)k.ghost=Math.max(0,k.ghost-dt);if(k.giant>0)k.giant=Math.max(0,k.giant-dt);if(k.express>0)k.express=Math.max(0,k.express-dt);if(k.jam>0)k.jam=Math.max(0,k.jam-dt);if(k.slow>0)k.slow=Math.max(0,k.slow-dt);if(k.slip>0)k.slip=Math.max(0,k.slip-dt);if(k.fall>0)return this.falling(k,dt);
+  if(!this.started){if(k.human){if(I.gas>.5){if(k.gasAt==null)k.gasAt=this.clock}else k.gasAt=null}k.v=0;k.rev=I.gas;return}
+  const spinning=k.spinT>0;if(spinning){k.spinT-=dt;k.spin=clamp(1-k.spinT/k.spinDur);if(k.spinT<=0){k.spin=0}}
+  const st=spinning?0:clamp(I.steer,-1,1)*(k.slip>0?.4:1)+(k.slip>0?Math.sin(this.time*5+k.wob)*.35:0);k.steer=lerp(k.steer,st,1-Math.exp(-dt*(k.human?(Math.abs(st)<Math.abs(k.steer)||st*k.steer<0?28:20):9)));
+  // ---- drift state: hop, hold to charge, release for turbo
+  const press=I.drift&&!k.pressed;k.pressed=I.drift;
+  if(press&&!k.grounded&&k.jumped){if(k.air>.12&&!k.trick){k.trick=true;k.trA=k.air;this.say('trick',k)}else if(k.glide&&k.trick&&k.air>(k.trA||0)+.95){k.trA=k.air;this.say('trick',k,2)}} // while gliding there is time for more, just for show
+  if(k.grounded&&!spinning){
+   if(press&&k.v>9){k.wantDrift=true; // a little hop into the drift, but downhill the wheels stay on the road and the drift bites at once
+    const t=RD.t[k.loc.i];if(t.y*Math.sign(-Math.sin(k.h)*t.x-Math.cos(k.h)*t.z)>-.025){k.vy=1.9;k.grounded=false;k.hop=true;this.say('hop',k)}}
+   if(!k.drift&&I.drift&&k.wantDrift&&Math.abs(k.steer)>.18&&k.v>10){k.drift=Math.sign(k.steer);k.charge=0;k.level=0;this.say('driftStart',k)}}
+  if(!I.drift)k.wantDrift=false;else if(!k.grounded)k.wantDrift=true; // held in the air or while gliding: you land in a drift
+  if(k.drift){if(!I.drift||k.v<8||spinning){const L=k.level;if(L&&!spinning&&k.v>=8){this.giveBoost(k,Tn.turbo[L-1],.72+.14*L);this.say('turbo',k,L)}k.drift=0;k.charge=0;k.level=0}
+   else if(k.grounded){const inn=clamp(k.steer*k.drift*.5+.5);k.charge+=dt*(k.board?BOARD.charge:1)*(.55+.75*inn)*(k.off?.4:1);const L=Tn.charge.filter(c=>k.charge>=c).length;if(L>k.level){k.level=L;this.say('driftLevel',k,L)}}}
+  // ---- speed
+  let top=this.top(k)*(k.ai?this.band(k):1),acc=(Tn.accel+(k.stats.accel-3)*Tn.accelStat)*(k.board?BOARD.accel:1);if(k.board)top*=BOARD.top;const on=k.boost>0;
+  if(k.zap>0)top*=.72;if(k.flat>0)top*=.8;if(k.magnet>0)top*=1.13;if(k.off&&!on)top*=Math.min(.95,Tn.offroad+k.stats.offroad*.06+(k.board?.09:0));if(on)top*=1+(Tn.boostTop-1)*k.boostPow;if(k.giant>0)top*=1.08;if(k.express>0){top*=1.42;acc*=3}if(k.slow>0&&!on)top*=.6;acc*=this.sk;
+  if(!k.drift)top*=1-.14*Math.abs(k.steer)*(on?.4:1);else top*=k.board?BOARD.driftTop:Tn.driftTop;
+  // the inner wheels sit in the gutter of a tight bend: it holds the kart like a rail
+  const gt=this.def.gutters&&k.grounded&&!k.loc.road&&!spinning&&this.inGutter(k);if(gt){top*=1.075;k.off=false;if(!(k.gut>0))this.say('gutter',k)}k.gut=gt?.25:Math.max(0,(k.gut||0)-dt);
+  const gas=spinning||k.stall>0?0:I.gas;
+  if(on){k.v+=(top-k.v>0?Tn.boostAccel:-18)*dt;if(k.v>top)k.v=Math.max(top,k.v-12*dt)}
+  else if(I.brake>.3&&!spinning){k.v-=(k.v>0?34:9)*I.brake*dt;k.v=Math.max(-7,k.v)}
+  else if(gas>.05){if(k.v<top)k.v+=acc*gas*(1.12-clamp(k.v/top)**2)*dt+(k.v<0?20*dt:0);else k.v-=Math.min(k.v-top,(k.off?30:11)*dt)}
+  else k.v-=Math.sign(k.v)*Math.min(Math.abs(k.v),(k.off?16:8)*dt);
+  // ---- steering
+  const sp=clamp(k.v/9,-1,1),hs=1-Tn.highSpeed*clamp((k.v/this.sk-12)/17),grip=(Tn.turn+(k.stats.handling-3)*Tn.turnStat)*Math.sqrt(this.sk)*(k.ai?1.38:k.steerK??this.steerK)*(k.express>0?1.7:1)*(k.board?(k.drift?BOARD.driftTurn:BOARD.turn):k.drift?Tn.driftTurn:1);
+  k.dr=k.drift?Math.min(1,(k.dr||0)+dt*4):0; // the drift eases in instead of snapping round
+  const g0=k.steer*grip*hs;let yaw=k.drift?lerp(g0,k.drift*grip*(Tn.driftBase+Tn.driftSteer*k.steer*k.drift)*.78,k.dr):g0;if(k.gut>0)yaw*=1.16;yaw*=sp*(k.grounded?1:k.hop||k.glide?.85:.45);if(spinning)yaw=0;k.h-=yaw*dt;k.yaw=yaw;
+  const was=k.slide;k.slide=lerp(k.slide,k.drift?k.drift*.36+k.steer*.1:k.steer*.07*sp,1-Math.exp(-dt*(k.drift?5.5:7)));
+  if(!k.drift&&Math.abs(was)>.08&&k.grounded&&!spinning)k.h-=(was-k.slide)*.35; // leaving a drift the kart goes a little where its nose points
+  // ---- move. push = sideways shove from bumps (along road right)
+  const l0=k.loc,r=RD.r[l0.i];k.push*=Math.exp(-dt*5);if(k.wind)k.wind=Math.max(0,k.wind-dt*2.2);const fx=-Math.sin(k.h),fz=-Math.cos(k.h);
+  const ox=k.x,oz=k.z,out=k.drift?-k.drift*1.7*clamp(k.v/25):0; // tail slides slightly wide
+  k.x+=(fx*k.v-fz*out+r.x*k.push)*dt;k.z+=(fz*k.v+fx*out+r.z*k.push)*dt;
+  let l=this.where(k),Q=tr.road(l.road);
+  // ---- walls
+  const W=Q.wl[l.i]-1,sd=l.lat>0?1:-1,brink=Q.drop(l.i,sd);if(Math.abs(l.lat)>W&&!brink){const q=Math.sign(l.lat),e=Math.abs(l.lat)-W,R=Q.r[l.i],t=Q.t[l.i];k.x-=R.x*q*e;k.z-=R.z*q*e;const into=(fx*R.x+fz*R.z)*q;
+   if(into>0){const th=Math.atan2(-t.x,-t.z),d=ang(th-k.h);const fwd=Math.abs(d)<Math.PI/2?d:ang(d+Math.PI);k.h+=fwd*Math.min(1,dt*(k.v>4?9:3));if(into>.22&&k.v>9&&!(k.wallT>this.time)){this.say('wall',k,{into,side:q});k.wallT=this.time+.35;k.v*=1-.55*into}else k.v*=1-Math.min(.9,into*1.1)*dt*2;if(k.drift==q&&into>.3){k.drift=0;k.charge=0;k.level=0}}
+   k.push=Math.min(0,k.push*q)*q;const c=Q.locate(k.x,k.z,l.i);c.road=l.road;c.ms=l.road?tr.mainS(Q,c.s):c.s;l=c}
+  // ---- height, ramps, landing
+  for(const R of this.ramps){const d0=this.lip(R,l0,ox,oz),d1=this.lip(R,l,k.x,k.z);if(d0==null||d1==null)continue;if(d0<0&&d0>-6&&d1>=0&&d1<6&&(k.grounded||!k.jumped&&!k.glide&&k.y<l.y+R.h+1.1)&&k.v>(R.glide||R.shot?1:10)){if(R.glide){k.glide=true;k.vy=R.power;k.v=Math.max(k.v,24*this.sk)}else if(R.shot){k.vy=R.power;k.v=clamp(k.v,29,40*this.sk)}else k.vy=R.power*clamp(k.v/28,.5,1.25);k.y+=.02;k.grounded=false;k.jumped=true;k.air=0;this.say('jump',k)}}
+  const over=Q.ho[l.i]>0,out_=over||brink&&Math.abs(l.lat)>Q.wa[l.i]+.75,gy=out_?-1e9:this.groundY(l,k.x,k.z);if(out_&&k.y<l.y-(k.glide&&over?4:1.1)||l.road&&Q.flood&&this.time>this.stageAt+Q.flood.wait&&(this.lv=this.level(Q))>Q.flood.low+.02&&this.lv>l.y-.12&&k.y<l.y+.5){k.loc=l;return this.drop(k,out_?'fall':'burn')}
+  if(l.road&&Q.crumble&&!this.openAt(Q,this.stage)&&this.time>this.since(Q)+Q.crumble*(Q.flood?.pace?this.beat:1))return this.drop(k);
+  if(k.grounded&&!brink&&Math.abs(l.lat)<Q.wa[l.i]+1||k.grounded&&Math.abs(l.lat)<Q.wa[l.i]-1.2){k.safeS=l.s;k.safeR=l.road}
+  if(!k.grounded){k.air+=dt;k.vy-=Tn.gravity*(k.glide?.35:1)*dt;k.y+=k.vy*dt;if(k.hop&&!k.jumped&&!k.glide&&!out_&&l.road==l0.road)k.y+=clamp(l.y-l0.y,-1.5,0);if(k.glide){k.v=Math.max(k.v,22*this.sk);if(over&&!(brink&&Math.abs(l.lat)>Q.wa[l.i]+.75)&&k.y<l.y+.7){k.y=l.y+.7;k.vy=Math.max(0,k.vy)}
+    // a glide follows its rings: never far above the line between the two edges, and down to the road by the far one
+    const h=Q.holes.find(h=>k.loc.s>=h.from&&k.loc.s<=h.to+.5);if(h){const L=h.to-h.from,u=clamp((k.loc.s-h.from)/L),cap=l.y+1+(L<50?Math.min(4.6,L*.15)*Math.min(1,.35+u*4,(1-u)*2.4):Math.min(5,L*.11)*Math.min(1,u*5,(1-u)*3.2));if(k.y>cap){k.y+=(cap-k.y)*(1-Math.exp(-dt*9));k.vy=Math.min(k.vy,clamp((l.y-l0.y)/dt,-30,30))}}else if(k.air>.3&&!over){k.glide=false;k.vy=Math.min(k.vy,1.5)}}if(k.y<=gy){const hard=-k.vy;k.y=gy;k.vy=0;k.grounded=true;if(k.jumped||hard>5){this.say('land',k,hard);if(k.trick)this.giveBoost(k,.8,.85)}k.jumped=k.trick=k.hop=k.glide=false;k.air=0}}
+  else if(k.y-gy>.45+(l.road==l0.road&&!out_?clamp(l0.y-l.y,0,1.5):0)){k.grounded=false;k.air=0;k.vy=-1}else k.y=gy;
+  k.off=k.grounded&&(Math.abs(l.lat)>Q.wa[l.i]+.25||Q.surface=='rough');
+  // ---- progress and laps
+  let ds=l.ms-l0.ms;if(ds>tr.len/2)ds-=tr.len;if(ds<-tr.len/2)ds+=tr.len;k.prog+=ds;k.loc=l;
+  if(this.sprint&&this.stage<3&&this.mode!='demo'&&k.prog>=this.sprint.marks[this.stage-1]){this.stage++;this.stageLap=this.stage;this.stageAt=this.time;this.say('stage',null,this.stage)}
+  const lap=Math.floor(k.prog/this.run)+1;if(lap>k.lap){{const st=this.sprint?0:lap>=this.laps?3:lap>this.laps/2?2:1;if(st>this.stage&&this.laps>1&&lap<=this.laps&&this.mode!='demo'&&this.mode!='tutorial'){this.stage=st;this.stageLap=lap;this.stageAt=this.time;this.say('stage',null,st)}}if(lap==this.laps)k.lastLapPlace=k.place;const first=k.lap==0;k.lap=lap;if(!first&&!k.done){const t=this.time-k.lapStart;k.laps.push(t);k.lapStart=this.time;if(lap>this.laps&&this.mode!='demo'){k.done=true;k.finish=this.time;k.item=null;k.roll=0;this.say('finish',k)}else this.say('lap',k,{lap,t})}else if(first)k.lapStart=0}
+  const t=Q.t[l.i],al=fx*t.x+fz*t.z;k.wrong=al<-.35&&k.v>4?k.wrong+dt:0;
+  if(k.ai||k.done||k.bot){k.stuck=(Math.abs(k.v)<3||al<-.2)&&!spinning?k.stuck+dt:0;if(k.stuck>2.2&&!(this.sprint&&k.done))this.respawn(k)}
+  if(k.roll>0){k.roll-=dt;if(k.roll<=0&&this.net=='client'&&!k.next)k.roll=.004;else if(k.roll<=0){k.item=k.next;k.count=k.item=='triple'?3:1;k.useAt=this.time+.8+this.rnd()*4;this.say('itemReady',k,k.item)}}
+  if(I.item&&!k.itemHeld&&k.item)k.press=.3;k.itemHeld=I.item;if(k.press>0){k.press-=dt;if(!k.item)k.press=0;else if(this.use(k))k.press=0}
+  this.slip(k,dt)}
+ band(k){if(this.mode=='demo')return k.pace;const d=(this.lead().prog-k.prog)/60;return k.pace+clamp(d,-1,1.6)*this.D.band}
+ slip(k,dt){let f=false;if(k.v>18&&k.grounded)for(const o of this.karts)if(o!=k&&o.loc.road==k.loc.road){const d=o.prog-k.prog;if(d>2.4&&d<13&&Math.abs(o.loc.lat-k.loc.lat)<1.3&&o.v>15)f=true}k.draft=f?k.draft+dt:Math.max(0,k.draft-dt*2);if(k.draft>1.25){k.draft=0;this.giveBoost(k,.8,.7);this.say('slip',k)}}
+ bumps(){const K=this.karts,R=TUNE.radius*2;for(let a=0;a<K.length;a++)for(let b=a+1;b<K.length;b++){const p=K[a],q=K[b];let dx=q.x-p.x,dz=q.z-p.z;if(dx*dx+dz*dz>16||Math.abs(p.y-q.y)>1.6||p.fall>0||q.fall>0||p.ghost>0||q.ghost>0)continue;let d=Math.sqrt(dx*dx+dz*dz);if(d>=R*(p.giant>0||q.giant>0?1.45:1)||d<1e-4)continue;{const big=p.giant>0||p.express>0?p:q.giant>0||q.express>0?q:null,sm=big==p?q:p;if(big&&!(sm.giant>0||sm.express>0)){this.hit(sm,'giant',big);continue}}dx/=d;dz/=d;const wa=2+p.stats.weight,wb=2+q.stats.weight,e=R-d,ta=wb/(wa+wb),tb=1-ta;
+   p.x-=dx*e*ta;p.z-=dz*e*ta;q.x+=dx*e*tb;q.z+=dz*e*tb;const r=this.rgt(p),s=dx*r.x+dz*r.z,rel=Math.abs(p.v-q.v),J=(2.6+rel*.35)*Math.abs(s);p.push-=Math.sign(s)*J*ta*2*(p.board?1.35:1);q.push+=Math.sign(s)*J*tb*2*(q.board?1.35:1);
+   const t=this.tan(p),f=dx*t.x+dz*t.z;if(Math.abs(f)>.7){const back=f>0?p:q,fr=f>0?q:p;if(back.v>fr.v){const m=(back.v-fr.v)*.5;back.v-=m*.8;fr.v+=m*.8}}
+   if(!(p.bumpT>this.time)){p.bumpT=q.bumpT=this.time+.4;this.say('bump',p,q)}}}
+ // obstacles
+ dangers(dt){if(!this.started)return;for(const k of this.karts){if(k.done||k.ghost>0||k.express>0||k.fall>0)continue;const l=k.loc;for(const h of this.haz.list){if(!this.haz.touch(h,l.road,l.s,l.lat,k.y,k.giant>0?1.4:1))continue;const m=h.hit;
+   if(h.wind){ // a gale: comes in blows, shoves you across the road, twists the nose, and catches you in the air as well. Light karts feel it most
+     const t=this.time,b=(.72+.34*Math.sin(t*6.1+h.i)+.2*Math.sin(t*14.7+h.i*2))*(h.k||1),f=(1.28-.09*(k.stats.weight||3))*(k.board?1.12:1)*(k.grounded?1:1.25);k.push+=Math.sign(h.push)*h.wind*b*f*dt;k.h-=Math.sign(h.push)*b*f*(k.grounded?.62:.3)*(k.ai?.35:1)*dt;k.wind=Math.min(1,(k.wind||0)+dt*6);continue}
+   if(m=='slow')k.slow=.2;else if(m=='slip')k.slip=Math.max(k.slip,.7);else if(m=='push'){if(k.grounded)k.push+=h.push*(h.k||1)*dt*(k.board?1.25:1)}
+   else if(k.hazT>this.time)continue;else if(m=='launch'){if(k.grounded){k.vy=8.5;k.y+=.05;k.grounded=false;k.jumped=true;k.air=0;k.hazT=this.time+1;this.say('jump',k)}}else if(m=='boost'){k.hazT=this.time+.6;this.giveBoost(k,.9,1)}
+   else if(k.giant>0)continue;else if(m=='bump'){const q=Math.sign(l.lat-h.L)||1;k.hazT=this.time+.5;k.push+=q*9;k.v*=.62;k.drift=0;this.say('crash',k,h)}else{k.hazT=this.time+.8;if(this.hit(k,'hazard',null))this.say('crash',k,h)}}}}
+ pickups(dt){for(const c of this.toast)if(c.t>0)c.t-=dt;if(this.net!='server'&&!this.redo){const k=this.me;if(k.human&&!k.done)for(const c of this.toast)if(c.t<=0&&Math.abs(c.p.x-k.x)<2&&this.usable(c.road)&&Math.abs(c.p.z-k.z)<2&&Math.abs(k.y+.7-c.p.y)<(k.grounded?2.4:5)){c.t=1e9;k.toast++;this.say('toast',k,c)}}
+  for(const c of this.crystals)if(c.t>0)c.t-=dt;for(const k of this.karts){if(!this.started)return;
+   for(const c of this.crystals)if(c.t<=0&&Math.abs(k.y+.9-c.p.y)<2&&(k.x-c.p.x)**2+(k.z-c.p.z)**2<2.9&&this.usable(c.road)){c.t=3.5;this.say('crystal',k,c);if(!k.item&&k.roll<=0&&!k.done){k.roll=k.human?1.5:1.1;k.next=this.net=='client'?null:this.draw(k)}}
+   if(k.grounded&&!(k.padT>this.time))for(const p of this.pads){if((p.road||0)!=k.loc.road||p.from>this.stage||p.until<this.stage)continue;let d=k.loc.s-p.s;if(d>-1&&d<4.4&&Math.abs(k.loc.lat-p.lat)<2&&this.usable(p.road||0)){k.padT=this.time+.5;this.giveBoost(k,TUNE.padTime,1);this.say('pad',k)}}}}
+ odds(k,i,q){const h=k.had||(k.had=[]);if(i=='hammer'&&(this.time<this.hamT||this.karts.length<4||this.movers.some(m=>m.hammer)||this.karts.some(o=>o.item==i||o.next==i&&o.roll>0)))return 0;return ODDS[i][q]*(h[0]==i?0:h[1]==i?.3:h[2]==i?.6:1)}
+ draw(k){const n=this.karts.length,q=n<2?2:Math.round((k.place-1)/(n-1)*5);let sum=0,got='boost';for(const i of ITEMS)sum+=this.odds(k,i,q);let r=this.rnd()*sum;for(const i of ITEMS){r-=this.odds(k,i,q);if(r<0){got=i;break}}k.had.unshift(got);k.had.length=Math.min(3,k.had.length);return got}
+ // who the hammer is after: whoever leads (never its own thrower)
+ mark(by){return this.order.find(o=>o!=by&&!o.done)||null}
+ ahead(k){let b=null;for(const o of this.karts)if(o!=k&&o.prog>k.prog&&!o.done&&(!b||o.prog<b.prog))b=o;return b}
+ // true when the item really went off. A press that comes a moment too early (still spinning, just used one) is kept for .3 s
+ use(k){if(!k.item||k.spinT>0||k.fall>0||k.done||!this.started||k.cool>0)return false;const back=!!k.in.look; // held back: everything that is thrown goes behind
+  const it=k.item;k.cool=.35;if(--k.count<=0)k.item=null;k.useAt=this.time+.7+this.rnd()*2;
+  if(it=='boost'||it=='triple')this.giveBoost(k,it=='boost'?1.7:1.2,1);
+  if(it=='shield')k.shield=9;if(it=='magnet')k.magnet=4.2;
+  if(it=='oil'){const a=this.track.road(k.loc.road).at(k.loc.s-3.2,k.loc.lat,.04);this.oils.push({x:a.p.x,y:a.p.y,z:a.p.z,s:k.loc.road?-99:this.track.wrap(k.loc.s-3.2),lat:k.loc.lat,by:k,life:45,age:0,id:++this.nid})}
+  const L=k.loc;
+  if(it=='decoy'){const R=this.track.road(L.road),a=R.at(L.s-3.4,L.lat,.04);this.oils.push({decoy:true,x:a.p.x,y:a.p.y,z:a.p.z,s:L.road?-99:this.track.wrap(L.s-3.4),lat:L.lat,by:k,life:60,age:0,id:++this.nid})}
+  if(it=='jam')for(const o of this.karts)if(o!=k&&!o.done&&o.prog>k.prog&&o.prog-k.prog<220){if(o.shield>0){o.shield=0;this.say('blocked',o,{kind:'jam'})}else if(this.solid(o))o.jam=6}
+  if(it=='ghost'){k.ghost=5;const v=this.karts.filter(o=>o!=k&&o.item&&!o.done);if(v.length&&k.count<=0){const o=v[this.rnd()*v.length|0];k.item=o.item;k.count=o.count;o.item=null;o.count=0;k.useAt=this.time+3;this.say('steal',k,o)}}
+  if(it=='giant'){k.giant=7;k.zap=k.jam=0}if(it=='express'){k.express=4.6;k.drift=0;k.spinT=0}
+  if(it=='toast3'){const t=this.tan(k),r=this.rgt(k),fx=-Math.sin(k.h),fz=-Math.cos(k.h);this.slices.push({back,road:L.road,s:Math.max(L.road?.1:-9,L.s+(back?-2.4:2.4)),prog:k.prog+(back?-2.4:2.4),lat:L.lat,vl:clamp((fx*r.x+fz*r.z)*(back?-46:46),-14,14),by:k,id:++this.nid,life:3,x:k.x,y:k.y,z:k.z,h:k.h,bounces:3})}
+  if(it=='popcorn'){const g=this.ahead(k),d=g?g.prog-k.prog:99,o={road:L.road,s:L.s,prog:k.prog,target:g};let near=null;if(back)for(const q of this.karts){const D=k.prog-q.prog;if(q!=k&&D>0&&D<34&&q.loc.road==L.road&&(!near||q.prog>near.prog))near=q}this.advance(o,back?near?Math.min(near.prog-k.prog+near.v*.55,k.v*.55-7):-9:d<62&&d>2?Math.max(d+g.v*.95,k.v*.95+7):24+k.v*.8); // lands where they will be, never on the thrower
+   const la=near?near.loc.lat:!back&&d<62&&g.loc.road==o.road?g.loc.lat:L.lat,a=this.track.road(o.road).at(o.s,la,.1);this.bombs.push({x0:k.x,y0:k.y+1,z0:k.z,x1:a.p.x,y1:a.p.y,z1:a.p.z,x:k.x,y:k.y+1,z:k.z,t:0,T:back?.55:.95,by:k,id:++this.nid})}
+  if(it=='rocket')this.rockets.push({road:L.road,s:Math.max(L.road?.1:-9,L.s+(back?-2.6:2.6)),prog:k.prog+(back?-2.6:2.6),lat:L.lat,by:k,target:back?k:this.ahead(k),life:5.5,x:k.x,y:k.y+.8,z:k.z,h:k.h,id:++this.nid});
+  if(it=='zap'){for(const o of this.karts)if(o!=k&&o.prog>k.prog&&!o.done){if(this.hit(o,'zap',k))o.zap=2.6}}
+  if(it=='spring'){k.vy=10.5;k.y+=.05;k.grounded=false;k.jumped=true;k.trick=false;k.air=0;k.drift=0;this.giveBoost(k,1.1,.8);this.say('boing',k)}
+  if(it=='flour')for(const[d,l]of[[4,0],[10,-3.2],[10,3.2]]){const R=this.track.road(L.road),s=L.road?Math.max(.2,L.s-d):L.s-d,w=R.W(s)-1.6,a=R.at(s,clamp(L.lat*.7+l,-w,w),.04);this.oils.push({flour:true,x:a.p.x,y:a.p.y,z:a.p.z,s:L.road?-99:this.track.wrap(s),lat:clamp(L.lat*.7+l,-w,w),by:k,life:14,age:0,id:++this.nid})}
+  if(it=='whirl')this.movers.push({hammer:false,by:k,target:this.ahead(k),road:L.road,s:Math.max(L.road?.1:-9,L.s+4),prog:k.prog+4,lat:L.lat,ph:0,t:0,x:k.x,y:k.y,z:k.z,h:k.h,id:++this.nid});
+  if(it=='hammer'){this.hamT=this.time+HAMMER.rest;this.movers.push({hammer:true,by:k,target:this.mark(k),road:0,s:L.ms,prog:k.prog,lat:L.lat,ph:0,t:0,x:k.x,y:k.y+2.4,z:k.z,h:k.h,id:++this.nid})}
+  this.say('use',k,it);return true}
+ // things that travel on their own: the whirlwind, and the Golden Hammer. Nothing on the way can stop the hammer
+ moving(dt){const tr=this.track;for(const m of this.movers){m.t+=dt;
+   if(!m.hammer){if(m.t>6.5){m.ph=9;continue}const g=m.target;this.advance(m,Math.max(37,36*this.sk)*dt);const R=tr.road(m.road),W=Math.max(1,R.W(m.s)-1.8);if(g&&!g.done&&g.prog-m.prog>-2&&g.prog-m.prog<45&&g.loc.road==m.road)m.lat+=clamp(g.loc.lat-m.lat,-1,1)*dt*6.5;m.lat+=Math.cos(m.t*3.1+m.id)*dt*6;m.lat=clamp(m.lat,-W,W);const a=R.at(m.s,m.lat,.05);m.x=a.p.x;m.y=a.p.y;m.z=a.p.z;m.h=Math.atan2(-a.t.x,-a.t.z);
+    for(const k of this.karts)if((k!=m.by||m.t>1.5)&&k.loc.road==m.road&&this.solid(k)&&(k.x-m.x)**2+(k.z-m.z)**2<6.2&&k.y-m.y<3&&k.y>m.y-1.5&&!(k.hazT>this.time)){k.hazT=this.time+1;if(this.hit(k,'whirl',m.by)){k.vy=9.5;k.y+=.05;k.grounded=false;k.jumped=false}}continue}
+   let g=m.target;if(m.ph<1){const w=this.mark(m.by);if(w!=g){m.target=g=w}}else if(!g||g.done){m.ph=0;m.t=0;m.target=g=this.mark(m.by)}
+   if(!g){m.ph=9;continue}const y=g.y+2.75;
+   if(m.ph<1){const gap=g.prog-m.prog,near=clamp(1-(gap-4)/26);const ds=(g.v+Math.max(24,gap*.6))*dt;m.s=tr.wrap(m.s+ds);m.prog+=ds;m.lat=lerp(m.lat,this.line.lat[tr.ix(Math.round(m.s/tr.step))],dt*2);const a=tr.at(m.s,m.lat,3.6+Math.sin(m.t*3)*.5);m.x=lerp(a.p.x,g.x,near);m.y=lerp(a.p.y,y,near);m.z=lerp(a.p.z,g.z,near);m.h=Math.atan2(-a.t.x,-a.t.z);if(gap<4){m.ph=1;m.t=0;this.say('hover',g)}continue}
+   m.x=g.x;m.z=g.z;m.h=g.h;m.prog=g.prog;m.s=g.loc.ms;if(m.ph<2){m.y=y;if(g.fall>0)m.t=Math.min(m.t,HAMMER.over-.7);if(m.t>=HAMMER.over){m.ph=2;m.t=0}continue}
+   m.y=lerp(y,g.y+.5,Math.min(1,m.t/HAMMER.slam)**2);if(m.t>=HAMMER.slam){m.ph=9;this.slam(g,m.by)}}
+  this.movers=this.movers.filter(m=>m.ph<9)}
+ // only a shield helps: not a ghost, not a giant, not the Express, not the moment of grace after a hit
+ slam(k,by){this.say('slam',k);if(k.fall>0||k.done)return;if(k.shield>0){k.shield=0;k.inv=.8;this.say('blocked',k,{kind:'hammer'});return}k.took++;k.ghost=k.giant=k.express=k.magnet=0;k.spinT=k.spinDur=.95;k.spin=0;k.inv=2.6;k.flat=HAMMER.flat;k.drift=k.charge=k.level=k.boost=0;k.v*=.12;k.vy=0;this.say('hit',k,{kind:'hammer',by})}
+ weapons(dt){const tr=this.track;this.moving(dt);for(const r of this.rockets){r.life-=dt;const back=r.target==r.by; // its own thrower as the target: fired backwards
+   this.advance(r,Math.max(50,50*this.sk)*(back?-.7:1)*dt);const g=r.target;if(back){let n=null;for(const o of this.karts){const d=r.prog-o.prog;if(o!=r.by&&o.loc.road==r.road&&d>-1&&d<32&&(!n||o.prog>n.prog))n=o}if(n)r.lat+=clamp(n.loc.lat-r.lat,-1,1)*Math.min(1,dt*3)}else if(g&&!g.done){const d=g.prog-r.prog;if(d>-3&&d<60)r.lat+=clamp(g.loc.lat-r.lat,-1,1)*Math.min(1,dt*(d<25?11:4))*Math.min(2.2,Math.abs(g.loc.lat-r.lat))}else if(!r.road){const i=Math.round(r.s/tr.step)%tr.N;r.lat=lerp(r.lat,this.line.lat[i],dt*2)}
+   const a=tr.road(r.road).at(r.s,r.lat,.85);r.x=a.p.x;r.y=a.p.y;r.z=a.p.z;r.h=Math.atan2(-a.t.x,-a.t.z)+(back?Math.PI:0);
+   for(const k of this.karts)if(k!=r.by&&k.ghost<=0&&k.loc.road==r.road&&(k.x-r.x)**2+(k.z-r.z)**2<5.5&&k.y-r.y<1.5){this.hit(k,'rocket',r.by);r.life=0;this.say('explode',k,r)}
+   for(const o of this.oils)if(!o.flour&&Math.abs(o.s-r.s)<2&&Math.abs(o.lat-r.lat)<1.4){o.life=0;r.life=0;this.say('explode',null,r)}}
+  for(const p of this.slices){p.life-=dt;this.advance(p,46*this.sk*(p.back?-.7:1)*dt);const R=tr.road(p.road);p.lat+=p.vl*dt;if(Math.abs(p.lat)>R.WL(p.s)-.6){p.lat=Math.sign(p.lat)*(R.WL(p.s)-.6);p.vl*=-1;if(--p.bounces<0)p.life=0;this.say('tink',null,p)}const a=R.at(p.s,p.lat,.75);p.x=a.p.x;p.y=a.p.y;p.z=a.p.z;p.h=Math.atan2(-a.t.x,-a.t.z);
+   for(const k of this.karts)if(p.life>0&&(k!=p.by||p.life<2.4)&&k.ghost<=0&&(k.x-p.x)**2+(k.z-p.z)**2<4.4&&Math.abs(k.y-p.y)<1.6){this.hit(k,'toast',p.by);p.life=0;this.say('explode',k,{...p,small:true})}}
+  for(const b of this.bombs){b.t+=dt;const u=Math.min(1,b.t/b.T);b.x=lerp(b.x0,b.x1,u);b.z=lerp(b.z0,b.z1,u);b.y=lerp(b.y0,b.y1,u)+Math.sin(u*Math.PI)*7;if(u>=1){this.say('pop',null,b);for(const k of this.karts)if((k.x-b.x)**2+(k.z-b.z)**2<21&&Math.abs(k.y-b.y)<3)this.hit(k,'popcorn',b.by)}}
+  this.slices=this.slices.filter(p=>p.life>0);this.bombs=this.bombs.filter(b=>b.t<b.T);
+  for(const o of this.oils){o.life-=dt;o.age+=dt;if(o.flour){if(o.age>.25)for(const k of this.karts)if((k!=o.by||o.age>1.5)&&this.solid(k)&&k.shield<=0&&k.giant<=0&&(k.x-o.x)**2+(k.z-o.z)**2<11&&Math.abs(k.y-o.y)<2){if(!(k.dust>.4))this.say('poof',k);k.dust=2.2;k.slow=Math.max(k.slow,.15)}continue}for(const k of this.karts)if((k!=o.by||o.age>1.2)&&k.grounded&&this.solid(k)&&(k.x-o.x)**2+(k.z-o.z)**2<2.9&&Math.abs(k.y-o.y)<1){this.hit(k,o.decoy?'decoy':'oil',o.by);o.life=0;if(o.decoy)this.say('explode',k,{...o,y:o.y+.8,small:true})}}
+  this.rockets=this.rockets.filter(r=>r.life>0);this.oils=this.oils.filter(o=>o.life>0);
+  const me=this.me;let w=null;for(const r of this.rockets)if(r.by!=me&&r.target==me){const d=me.prog-r.prog;if(d>0&&d<75)w={d,side:Math.sign(r.lat-me.loc.lat)}}this.warning=w;this.hammer=null;if(me&&!me.done)for(const m of this.movers)if(m.hammer&&m.target==me)this.hammer={over:m.ph>0,left:m.ph>1?0:m.ph?HAMMER.over-m.t:HAMMER.over+Math.max(0,m.prog<me.prog?(me.prog-m.prog)/32:0),shield:me.shield>0}}
+ rank(){const o=[...this.karts].sort((a,b)=>a.done&&b.done?a.finish-b.finish:a.done?-1:b.done?1:b.prog-a.prog);o.forEach((k,i)=>{const p=i+1;if(k.place!=p&&this.time>1.5&&!k.done&&p<k.place)this.say('overtake',k,o[i+1]);k.place=p});this.order=o}
+ // the Express drives for you, but the item button stays yours
+ steer4(k,dt){const{item,look}=k.in;this.think(k,dt);k.in.item=item;k.in.look=look}
+ // ---- AI driver
+ think(k,dt){const I=k.in,tr=this.track,L=this.line,N=tr.N,at=s=>tr.ix(Math.round(s/tr.step));if(!this.started){I.gas=0;return}
+  const s=k.loc.ms,look=5+k.v*.5,j=at(s+look);
+  // hidden routes: decide once per lap, a little before the mouth
+  for(const B of tr.branches){if(B.lift)continue;const d=tr.gap(B.s0-s);if(d<46&&d>8&&!k.loc.road&&k.asked[B.path]!=k.lap){k.asked[B.path]=k.lap;const go=this.openNow(B)&&this.openAt(B,this.stage)&&k.express<=0&&(B.hidden?this.mode!='demo'&&this.rnd()<.1+k.skill*.22+(k.place>3?.1:0):this.rnd()<(B.lure??.5));if(go&&!k.plan)k.plan=B}}
+  if(k.plan&&!k.loc.road&&!this.openNow(k.plan))k.plan=null;const onB=k.loc.road,RD=tr.road(onB),BL=onB&&RD.line,Wh=RD.W(k.loc.s+look*.6);
+  let lat=(BL?BL.lat[RD.ix(Math.round((k.loc.s+look)/RD.step))]:L.lat[j])*(.62+.38*k.skill)+k.bias*(.5+.5*Math.sin(this.time*.23+k.wob));
+  // go for crystals and pads nearby
+  if(!k.item&&k.roll<=0)for(const c of this.crystals){if(c.road!=onB)continue;const d=onB?c.s-k.loc.s:tr.gap(c.s-s);if(d>4&&d<34&&c.t<=0&&c.j==((k.i+c.row)%4))lat=lerp(lat,c.lat,.85)}
+  if(k.skill>.4)for(const p of this.pads){if((p.road||0)!=onB||p.from>this.stage||p.until<this.stage)continue;const d=onB?p.s-k.loc.s:tr.gap(p.s-s);if(d>3&&d<30&&(k.i+Math.round(p.s))%3)lat=lerp(lat,p.lat,.8)}
+  // avoid oil and slower karts
+  for(const o of this.oils){if(o.s<-9)continue;const d=tr.gap(o.s-s);if(d<(o.flour?34:22)&&Math.abs(o.lat-lat)<(o.flour?3.4:2)&&this.rnd()<k.skill+.3)lat+=(lat>=o.lat?1:-1)*2.4}
+  for(const o of this.karts)if(o!=k){const d=o.prog-k.prog;if(d>0&&d<11&&k.v>o.v-1&&Math.abs(o.loc.lat-lat)<2.1)lat+=(lat>=o.loc.lat?1:-1)*(o.loc.lat*(lat>=o.loc.lat?1:-1)>Wh-3.5?-2.6:2.4)}
+  // obstacles: where will they be when we get there?
+  if(onB&&!BL)lat=0;if(k.express<=0)for(const h of this.haz.list){if(h.grow<.5||h.road!=onB||h.hit=='boost'||h.hit=='launch'||h.hit=='push')continue;let d=h.S-k.loc.s;if(!onB)d=tr.gap(d+12)-12;const Z=h.kind=='zone';if(d<(Z?-h.len:0)||d>44)continue;const c=this.haz.at(h,this.time+Math.max(0,d)/Math.max(9,k.v+(h.kind=='roll'?-(h.dir??-1)*h.vel:0)),this.tmp||(this.tmp={}));if(!c.on&&h.kind!='slide'&&!(h.kind=='drop'&&c.k>.05)&&h.kind!='roll')continue;
+   const need=(Z?h.hw:h.r)+1.7,L=c.lat;if(Math.abs(L-lat)<need&&this.rnd()<.55+k.skill*.5){const A=L+need,B=L-need,lim=Wh-.9;lat=A>lim?B:B<-lim?A:Math.abs(A-k.loc.lat)<Math.abs(B-k.loc.lat)?A:B}}
+  if(k.jam>0||k.dust>.6)lat+=Math.sin(this.time*2.3+k.wob)*2.6;
+  {const i0=k.loc.i,i1=RD.ix(i0+Math.round(look)),m=q=>RD.drop(i0,q)||RD.drop(i1,q)?2.7:1.1;lat=clamp(lat,-Wh+m(-1),Wh-m(1))}let a;if(onB){const S=k.loc.s+look;a=S<RD.len?RD.at(S,lat).p:tr.at(RD.s1+S-RD.len,-RD.side*0+clamp(this.line.lat[at(RD.s1+20)],-3,3)*.3+this.latAt(RD)*.7).p}
+  else if(k.plan){const d=tr.gap(k.plan.s0-s);if(d>tr.len/2&&d<tr.len-k.plan.mouth)k.plan=null;const D=d>tr.len/2?d-tr.len:d;a=k.plan&&look>D?k.plan.at(look-D,0).p:tr.at(s+look,k.plan?k.plan.side*tr.W(s+look)*(k.plan.hidden?.6:.72):lat).p}else a=tr.at(s+look,lat).p;const want=Math.atan2(-(a.x-k.x),-(a.z-k.z)),e=ang(k.h-want); // + = target to the right
+  I.steer=clamp(e*3.1,-1,1);
+  let c=0,near;if(onB||k.plan&&(tr.gap(k.plan.s0-s)<30||tr.gap(k.plan.s0-s)>tr.len-k.plan.mouth)){const B=onB?RD:k.plan,b=onB?k.loc.s:0;for(let q=6;q<30;q+=4)c+=(B.line||B).curv[B.ix(Math.round((b+q)/B.step))];c/=6;near=(B.line||B).curv[B.ix(Math.round((b+5)/B.step))]}else{for(let q=6;q<30;q+=4)c+=L.curv[at(s+q)];c/=6;near=L.curv[at(s+5)]}
+  if(!k.drift)I.drift=Math.abs(c)>.022&&(!onB||BL)&&Math.sign(c)==Math.sign(I.steer)&&Math.abs(I.steer)>.2&&k.v>16&&k.skill>.25;
+  else I.drift=Math.sign(c)==k.drift&&Math.abs(c)+Math.abs(near)>.022&&!(e*k.drift<-.3);
+  const vc=(k.drift?1.45:1.12)*Math.sqrt(this.sk)*1.3/Math.max(.02,Math.max(Math.abs(c),Math.abs(near)));I.brake=k.express<=0&&k.v>vc+2.5&&k.v>13?.75:0;I.gas=I.brake?0:1;
+  I.item=false;if(k.item=='shield'&&!(k.shield>0)&&!k.done){const m=this.movers.find(m=>m.hammer&&m.ph==1&&m.target==k);if(m&&m.t>.5+(1-k.skill)*.5+(k.wob%1)*.5&&(k.wob*7+this.hamT|0)%10<4+k.skill*5)I.item=true}
+  if(!I.item&&k.item&&this.time>k.useAt&&!k.done&&this.rnd()<dt*4*this.D.items){const f=this.ahead(k),gap=f?f.prog-k.prog:999;let b=999;for(const o of this.karts)if(o!=k&&o.prog<k.prog)b=Math.min(b,k.prog-o.prog);const it=k.item,str=Math.abs(c)<.015;
+   I.item=it=='rocket'?gap<65:it=='oil'?b<22:it=='boost'||it=='triple'?str&&!k.off:it=='shield'?b<30:it=='magnet'?gap<45&&str:it=='decoy'?b<30:it=='toast3'?gap<45||b<8:it=='popcorn'?gap<60||b<14:it=='giant'?gap<40:it=='jam'?k.place>1:it=='spring'?b<26&&str:it=='flour'?b<34:it=='whirl'?gap<60:true;I.look=it=='popcorn'&&gap>60||it=='toast3'&&gap>=45;if(this.time>k.useAt+9)I.item=true}
+  if(k.done&&this.mode!='demo'){I.item=false;if(k.v>19)I.gas=.2;if(this.sprint){const left=tr.len-25-k.loc.ms-k.i*5,v=Math.max(0,Math.min(24,left*.22));if(k.v>v){I.gas=0;I.brake=k.v>v+2||v<1?.7:0}if(k.v<1.5&&left<30){I.gas=I.brake=0;k.v*=.8}I.drift=false}}}
+ // lateral position where a branch rejoins the main road
+ latAt(B){if(B.jl==null){const p=B.p.at(-1);B.jl=this.track.nearMain(p.x,p.z,p.y).lat}return B.jl}
+}
+// pickup trails along the racing line for tracks that do not place their own
+function autoToast(tr,line){const o=[];for(let s=70+tr.s0;s<tr.s0+tr.run-60;s+=Math.max(70,Math.min(260,tr.len/12))){const a=line.lat[Math.round(s/tr.step)%tr.N],b=line.lat[Math.round((s+12)/tr.step)%tr.N];o.push({s,lat:a,to:b,n:5,gap:3})}return o}

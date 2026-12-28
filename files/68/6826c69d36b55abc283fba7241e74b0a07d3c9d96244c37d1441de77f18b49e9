@@ -1,0 +1,8 @@
+// Kuromori Pass: what is on the road
+import {T,add,box,sph} from '../util.js';import {blob,cyl} from '../shapes.js';import {C,S,G,TAU,H90,fuse,HX} from './touge_kit.js';import * as P from './touge_props.js';
+export function makeHazard(lit){return h=>{const id=h.id.replace(/\d+$/,''),o=new T.Group();
+ if(id=='truck'){const m=P.keiTruck(h.id=='truck1'?'#f2f4f6':'#5a8ac0',h.id=='truck1'?'boxes':'logs');m.scale.setScalar(1.5);m.rotation.y=Math.PI;o.add(m);const b=[-1,1].map(q=>add(o,sph(.16,8,6),G('#ff9a1e',3),q*1.05,1.05,2.95));lit(o);return{obj:o,update(h,dt,t){const v=h.vel>0;m.position.y=v?Math.abs(Math.sin(t*17))*.03:0;m.rotation.z=v?Math.sin(t*5)*.012:0;b.forEach(x=>x.visible=(t*1.6%1)<.5);o.scale.multiplyScalar(Math.max(.01,h.k))}}}
+ if(id=='tanuki'){const a=P.tanuki();a.m.scale.setScalar(1.25);o.add(a.m);lit(o);let y=0;return{obj:o,update(h,dt,t){const w=Math.max(-1,Math.min(1,h.vel*.6)),g=Math.abs(w);y+=((h.vel>0?-H90:H90)*g+ (1-g)*Math.PI-y)*Math.min(1,dt*7);a.m.rotation.y=y;a.legs.forEach((l,i)=>l.rotation.x=Math.sin(t*13+(i%3?Math.PI:0))*.7*g);a.tail.rotation.x=.35+Math.sin(t*9)*.12;a.tail.rotation.y=Math.sin(t*5)*.25;a.m.position.y=Math.abs(Math.sin(t*13))*.12*g;a.head.rotation.x=Math.sin(t*2.2)*.08}}}
+ if(id=='rock'){for(let i=0;i<4;i++){const k=i?rr2(h.i*3+i)*.5+.35:h.r*.95,a=i*2.1+h.i;add(o,P.rock(i+h.i,['#5a4a3c','#8a7660'],'#6a5038'),std(),i?Math.sin(a)*h.r*1.1:0,k*.45,i?Math.cos(a)*h.r*1.1:0,0,a,0,k)}lit(o);return{obj:o}}
+ return{obj:o}}}
+const rr2=a=>{const q=Math.sin(a*91.7)*43758.5;return q-Math.floor(q)};let sm;const std=()=>sm||(sm=new T.MeshStandardMaterial({vertexColors:true,roughness:.95,flatShading:true}));

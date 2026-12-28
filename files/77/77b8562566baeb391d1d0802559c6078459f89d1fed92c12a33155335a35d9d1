@@ -1,0 +1,79 @@
+import {T} from './util.js';
+// Path = a road centreline. Track = the closed main road plus its branches (hidden routes). Both share at/put/ribbon/locate.
+// Closed track centreline. s = metres along the track, lat = metres to the RIGHT of centre (looking forward).
+class Path{
+ constructor(def,closed){this.def=def;this.w=def.width;this.wall=def.wall;this.closed=closed;
+  this.c=new T.CatmullRomCurve3(def.points.map(p=>new T.Vector3(...p)),closed,'centripetal');this.c.arcLengthDivisions=Math.max(2400,def.sprint?def.points.length*8:0);
+  this.len=this.c.getLength();const N=this.N=Math.round(this.len)+(closed?0:1);this.step=this.len/(closed?N:N-1);
+  this.p=[];this.t=[];for(let i=0;i<N;i++){const u=closed?i/N:i/(N-1);this.p.push(this.c.getPointAt(u));this.t.push(this.c.getTangentAt(u))}
+  this.r=this.t.map(t=>new T.Vector3(-t.z,0,t.x).normalize());
+  this.curv=this.t.map((t,i)=>{const a=this.t[this.ix(i-3)],b=this.t[this.ix(i+3)];return Math.atan2(a.x*b.z-a.z*b.x,a.x*b.x+a.z*b.z)/(6*this.step)}); // + = right-hand bend, 1/radius
+  // Half width of the tarmac and distance to the wall, metre by metre. def.widths = [[s, half width], ...] makes the road breathe; without it both stay constant.
+  // def.edges = [{from,to,side}] are stretches with no wall at all on that side (+1 right, -1 left): drive over the edge and you fall
+  const rim=this.wall-this.w,tb=def.widths,ez=x=>x*x*(3-2*x);this.wa=new Float32Array(N);this.wl=new Float32Array(N);this.ed=new Uint8Array(N);
+  for(let i=0;i<N;i++){const s=i*this.step;let w=this.w;if(tb){const n=tb.length;let k=0;while(k<n&&tb[k][0]<=s)k++;const a=k?tb[k-1]:closed?[tb[n-1][0]-this.len,tb[n-1][1]]:tb[0],b=k<n?tb[k]:closed?[tb[0][0]+this.len,tb[0][1]]:tb[n-1];w=b[0]>a[0]?a[1]+(b[1]-a[1])*ez((s-a[0])/(b[0]-a[0])):a[1]}this.wa[i]=w;this.wl[i]=w+rim}
+  this.edges=def.edges||[];for(const e of this.edges)for(let i=0;i<N;i++){const s=i*this.step;if(e.from<=e.to?s>=e.from&&s<=e.to:s>=e.from||s<=e.to)this.ed[i]|=e.side>0?1:2}
+  // def.holes = [{from,to}]: no road at all there. Put a ramp with glide:true right before it; the wind carries everyone across
+  this.holes=def.holes||[];this.ho=new Uint8Array(N);for(const h of this.holes)for(let i=0;i<N;i++){const s=i*this.step;if(s>=h.from&&s<=h.to)this.ho[i]=1}
+  this.min=new T.Vector3(1e9,1e9,1e9);this.max=this.min.clone().negate();this.p.forEach(p=>{this.min.min(p);this.max.max(p)})}
+ ix(i){const N=this.N;return this.closed?((i%N)+N)%N:Math.min(N-1,Math.max(0,i))}
+ /** half width and wall distance at s metres */
+ W(s){return this.wa[this.ix(Math.round(this.wrap(s)/this.step))]} WL(s){return this.wl[this.ix(Math.round(this.wrap(s)/this.step))]}
+ /** no wall on this side here? */
+ drop(i,side){return(this.ed[i]&(side>0?1:2))>0}
+ dropAt(s,side){return this.drop(this.ix(Math.round(this.wrap(s)/this.step)),side)}
+ wrap(s){if(!this.closed)return Math.min(this.len,Math.max(0,s));s%=this.len;return s<0?s+this.len:s}
+ /** how far ahead a place is: always positive. Behind you on a road with two ends counts as very far ahead */
+ gap(d){const L=this.len;d%=L;return d<0?d+L:d}
+ // world point at distance s, lateral lat, height y above the road; t=tangent r=right
+ at(s,lat=0,y=0){const f=this.wrap(s)/this.step,i=this.ix(Math.floor(f)),j=this.ix(i+1),k=f-Math.floor(f);
+  const p=this.p[i].clone().lerp(this.p[j],k),t=this.t[i].clone().lerp(this.t[j],k).normalize(),r=new T.Vector3(-t.z,0,t.x).normalize();return{p:p.addScaledVector(r,lat).add(new T.Vector3(0,y,0)),t,r}}
+ // place an object: its -Z faces along the track. yaw>0 turns left
+ put(o,s,lat=0,y=0,yaw=0,flat=false){const a=this.at(s,lat,y);o.position.copy(a.p);if(flat)a.t.y=0;o.up.set(0,1,0);o.lookAt(a.p.clone().sub(a.t));o.rotateY(yaw);return o}
+ // nearest road point for scenery/terrain: d=distance to centreline, y=road height, side=+1 right/-1 left, s
+ // y (optional): height of the asker. Needed where a road passes over itself: the level nearest to it is meant
+ nearMain(x,z,y=null){const hy=y==null?0:1;let b=1e18,k=0;for(let i=0;i<this.N;i+=6){const q=this.p[i],e=(q.x-x)**2+(q.z-z)**2+hy*(q.y-y)**2;if(e<b){b=e;k=i}}
+  {const m=k;for(let j=m-6;j<=m+6;j++){const i=this.ix(j),q=this.p[i],e=(q.x-x)**2+(q.z-z)**2+hy*(q.y-y)**2;if(e<b){b=e;k=i}}}
+  const q=this.p[k],r=this.r[k],l=(x-q.x)*r.x+(z-q.z)*r.z;return{d:Math.hypot(q.x-x,q.z-z),y:q.y,side:l<0?-1:1,s:k*this.step,i:k,lat:l}}
+ // kart physics lookup, local search from the last index
+ locate(x,z,hint){const N=this.N;let k=hint;if(k==null||k<0)k=this.nearMain(x,z).i;else{let b=1e18,m=k;for(let j=-14;j<=14;j++){const i=this.ix(k+j),q=this.p[i],e=(q.x-x)**2+(q.z-z)**2;if(e<b){b=e;m=i}}k=m}
+  const q=this.p[k],t=this.t[k],h=Math.hypot(t.x,t.z),f=((x-q.x)*t.x+(z-q.z)*t.z)/(h*h),s=this.wrap(k*this.step+f),r=this.r[k];
+  return{i:k,s,lat:(x-q.x)*r.x+(z-q.z)*r.z,y:q.y+t.y*f,over:this.closed?0:f>1.5&&k==N-1?1:f<-1.5&&k==0?-1:0}}
+ // closed strip between lateral a and b. y may be number or [ya,yb]. vs = metres per texture repeat. col(i) colours each ~1m segment. from/to in metres optional
+ ribbon(a,b,mat,{y=0,vs=8,col,from=0,to=this.len,seg}={}){const n=seg||Math.max(1,Math.round((to-from)/2)),L=(to-from)/n,Y=Array.isArray(y)?y:[y,y],P=[],U=[],C=[],I=[];const A=[];const k=Math.max(1,Math.round((this.len)/vs))/this.len;
+  for(let i=0;i<=n;i++)A.push([this.at(from+i*L,a,Y[0]).p,this.at(from+i*L,b,Y[1]).p]);
+  for(let i=0;i<n;i++){const o=i*4;P.push(...A[i][0],...A[i][1],...A[i+1][0],...A[i+1][1]);const v=(from+i*L)*k,w=(from+(i+1)*L)*k;U.push(0,v,1,v,0,w,1,w);const c=new T.Color(col?col(i):'#fff');for(let j=0;j<4;j++)C.push(c.r,c.g,c.b);I.push(o,o+1,o+2,o+1,o+3,o+2)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setIndex(I);g.computeVertexNormals();
+  mat.side=T.DoubleSide;mat.vertexColors=true;const m=new T.Mesh(g,mat);m.receiveShadow=true;return m}
+}
+
+export class Track extends Path{
+ constructor(def){super(def,!def.sprint);this.path=0;
+  // def.sprint={from,to,marks:[a,b]}: a road with two ends, raced once from `from` to `to`. marks = metres raced when the leader starts sections 2 and 3
+  this.sprint=def.sprint||null;this.s0=def.sprint?.from||0;this.run=def.sprint?def.sprint.to-def.sprint.from:this.len;
+  this.branches=(def.branches||[]).map((b,i)=>{const B=new Path({width:4.2,wall:5.4,...b},false);B.path=i+1;B.id=b.id;B.hidden=b.hidden!==false;B.from=b.from||1;B.until=b.until||99;B.surface=b.surface||'road';B.shut=b.shut||null;B.grace=b.grace||0;B.flood=b.flood||null;B.crumble=b.crumble||0;B.wheel=b.wheel||0;B.lift=!!b.lift; // stack: this branch passes high above the main road near its end; do not pull it down there.
+   // lift: not beside the main road but above it. Whoever glides over its start while it is open is carried up
+
+   // where it leaves and rejoins the main road. First and last points must sit on the main tarmac.
+   const a=this.nearMain(B.p[0].x,B.p[0].z,B.p[0].y),z=this.nearMain(B.p.at(-1).x,B.p.at(-1).z,B.p.at(-1).y);B.s0=a.s;B.s1=z.s;B.span=this.wrap(z.s-a.s);
+   // blend heights so both roads agree wherever they overlap
+   const n=B.lift?0:B.N,H=B.lift?[]:B.p.map(p=>{const q=this.nearMain(p.x,p.z,p.y);return[q.d,q.y,q.s]});for(let i=0;i<n;i++){const[d,y,s]=H[i],WL=this.WL(s),k=Math.min(1,Math.max(0,(d-WL)/9)),end=Math.min(i,n-1-i)<n*.45;if(end&&d<WL+9&&!(b.stack&&Math.abs(B.p[i].y-y)>5))B.p[i].y=y+(B.p[i].y-y)*k*k*(3-2*k)}
+   for(let i=0,n=B.N;i<n;i++){const a=B.p[Math.max(0,i-1)],c=B.p[Math.min(n-1,i+1)];B.t[i]=c.clone().sub(a).normalize()}{const m=B.p[B.N>>1];B.side=Math.sign(this.nearMain(m.x,m.z,m.y).lat)||1}
+   B.at=(s,lat=0,y=0)=>{const f=B.wrap(s)/B.step,i=B.ix(Math.floor(f)),j=B.ix(i+1),k=Math.min(1,f-i),p=B.p[i].clone().lerp(B.p[j],k),t=B.t[i].clone().lerp(B.t[j],k).normalize(),r=new T.Vector3(-t.z,0,t.x).normalize();return{p:p.addScaledVector(r,lat).add(new T.Vector3(0,y,0)),t,r}};
+   B.saves=B.span-B.len;return B});
+  // stretches of main-road wall that a branch passes through: skip your rail/kerb wall/snowbank there
+  this.gaps=[];for(const B of this.branches)if(!B.lift)for(const side of[-1,1]){let run=null;for(let s=0;s<=this.len;s+=1){const p=this.at(s,side*this.WL(s)).p,q=B.nearMain(p.x,p.z),hit=q.d<B.wl[q.i]+.4&&Math.abs(q.y-p.y)<2.5;if(hit){if(!run)this.gaps.push(run={from:s,to:s,side,branch:B});run.to=s}else run=null}}
+  // metres past the first point of a branch within which a kart can still turn into it
+  for(const B of this.branches){B.mouth=30;for(const g of this.gaps)if(g.branch==B){const d=this.wrap(g.to-B.s0);if(d<B.span/2)B.mouth=Math.max(B.mouth,d+6)}}}
+ // true where the main wall at (s, side) must be left open for a branch mouth. pad widens it
+ open(s,side,pad=0){s=this.wrap(s);return this.gaps.some(g=>g.side==side&&s>=g.from-pad&&s<=g.to+pad)}
+ // is (x,z) inside any branch corridor (+margin)? returns the branch or null. Use to keep props and terrain off hidden routes
+ onBranch(x,z,m=0,y=null){for(const B of this.branches){if(B.lift&&y==null)continue;const q=B.nearMain(x,z);if(q.d<B.wl[q.i]+m&&(y==null||Math.abs(q.y-y)<9))return B}return null}
+ // nearest road for scenery/terrain, branches included. d is measured as if every road had the main width, y = that road's height;
+ // s/side/lat/i always refer to the MAIN road; path=0 main or branch number, bs = metres along the branch
+ near(x,z,y=null){const m=this.nearMain(x,z,y);m.path=0;m.d=Math.max(0,m.d+this.wall-this.wl[m.i]);for(const B of this.branches){if(B.lift)continue;const q=B.nearMain(x,z),d=Math.max(0,q.d+this.wall-B.wl[q.i]);if(d<m.d){m.d=d;m.y=q.y;m.path=B.path;m.bs=q.s}}return m}
+ // every road by number
+ road(n){return n?this.branches[n-1]:this}
+ // distance along the lap for a spot on a branch
+ mainS(B,bs){return this.wrap(B.s0+bs/B.len*B.span)}
+}

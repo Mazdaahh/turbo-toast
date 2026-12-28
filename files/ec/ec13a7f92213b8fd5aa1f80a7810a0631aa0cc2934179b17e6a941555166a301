@@ -1,0 +1,2 @@
+import {touge} from './touge.js';import {GUTTERS as G,M} from '../tracks/raijin_layout.js';
+export default touge({id:'raijin',bend:(G[1].from+G[1].to)/2,back:34,flat:M.h4+125,flatSide:-1,lift:0,cam:[-32,-G[1].side*7,2.8],spray:['#8a84a4','#6c6888','#a49cc0'],cols:[['#1c1e26','#c8301c'],['#7a2ad0'],['#d8d8dc','#16181e'],['#c8301c','#16181e'],['#2a6a7a']]});

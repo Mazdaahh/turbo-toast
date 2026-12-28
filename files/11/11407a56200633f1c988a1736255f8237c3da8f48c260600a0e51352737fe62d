@@ -1,0 +1,14 @@
+// ASAYAKE PASS: up through the tea fields, over the ridge, through the air, down to the sea. Corners [x, z, radius, height, name]
+import {pass,gutters,finder,laner} from './touge_road.js';
+export const CORNERS=[[0,130,0,59.6],[0,-200,110,60,'gate'],[-150,-400,80,66,'tea'],[120,-560,70,76,'tea2'],[-180,-690,25,92,'h1'],[170,-800,25,108,'h2'],[-160,-905,25,124,'h3'],[190,-1010,26,141,'h4'],
+ [-60,-1110,90,156,'pines'],[-280,-1040,70,166,'grove'],[-420,-1200,64,177,'ridge'],[-250,-1370,80,186,'mills'],[20,-1350,90,192,'mills2'],[260,-1440,90,197,'crest'],[530,-1770,90,176,'land'],
+ [440,-1970,70,165,'sakura'],[180,-2050,66,153,'lane'],[-60,-1960,64,142,'fork'],[-270,-2100,60,130,'low'],[-60,-2250,56,118],[250,-2200,60,105,'fan'],[520,-2290,26,92,'h5'],[190,-2400,25,78,'h6'],[540,-2500,25,63,'h7'],[200,-2610,26,48,'h8'],
+ [480,-2720,60,34,'koi'],[700,-2640,70,25,'bay'],[860,-2790,70,16,'harbour'],[700,-2980,80,7,'quay'],[800,-3330,0,3]];
+const R=pass(CORNERS);export const POINTS=R.points,M=R.s,LEN=R.len,F=finder(R),lane=laner(F);
+export const FROM=95,TO=LEN-232,CUT=[M.grove-FROM,M.land-FROM],GUTTERS=gutters(R);
+/** the big jump: nothing but morning mist under you */
+export const HOLE=[M.crest+116,M.crest+256];
+export const LANE=1,GROVE=2;
+export const BRANCHES=[
+ {id:'lane',name:'The Cherry Lane',hidden:false,lure:.45,width:5.4,wall:6.8,surface:'rough',points:lane([[-96,-1984],[-128,-2020],[-134,-2064],[-108,-2104],[-132,-2146],[-122,-2186],[-92,-2227]])},
+ {id:'grove',name:'The Bamboo Path',width:4.4,wall:5.5,points:lane([[-322,-1088],[-342,-1128],[-326,-1170],[-342,-1214],[-324,-1262],[-286,-1334]])}];

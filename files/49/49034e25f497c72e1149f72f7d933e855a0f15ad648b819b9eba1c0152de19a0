@@ -1,0 +1,21 @@
+// SHIROGANE PASS: up the silver mountain. Corners [x, z, radius, height, name]
+import {pass,gutters,finder} from './touge_road.js';
+export const CORNERS=[[0,150,0,0],[10,-160,160,.6,'onsen'],[-90,-370,80,5,'river'],[130,-540,80,10,'dam'],[-110,-740,62,17,'cliff'],[60,-930,64,25,'rapids'],
+ [230,-1085,48,33,'loop'],[330,-1085,48,38],[330,-1185,48,43],[230,-1185,48,48],[230,-1085,48,53],[330,-1085,48,58,'loop2'],[345,-1340,90,67,'exit'],
+ [120,-1470,70,76,'walls'],[-140,-1420,80,84],[-330,-1550,75,92,'frozen'],[-630,-1500,26,103,'h1'],[-310,-1650,25,116,'fall'],[-640,-1740,26,130,'h2'],[-300,-1870,60,143,'monsters'],[-60,-1790,80,152],[90,-1950,62,160],[300,-1850,62,169,'ridge'],[520,-1960,60,178],
+ [430,-2170,64,188,'shed'],[170,-2110,90,198,'slide'],[-190,-2200,26,212,'h3'],[180,-2290,26,227,'h4'],[-190,-2390,26,242,'h5'],[190,-2490,26,257,'h6'],[-150,-2600,60,270,'crest'],[-380,-2540,80,277,'plateau'],[-600,-2690,60,283],[-330,-2820,62,290,'gate'],[-480,-2985,62,297],[-300,-3090,70,303,'top'],[-330,-3260,110,307,'last'],[-300,-3620,0,310]];
+const R=pass(CORNERS);export const POINTS=R.points,M=R.s,LEN=R.len;
+/** start and finish line in metres along the road; metres raced when sections 2 and 3 begin */
+export const FROM=95,TO=LEN-232,CUT=[M.walls-60-FROM,M.ridge-FROM],GUTTERS=gutters(R),F=finder(R);
+export const LOOP=[M.loop-95,M.loop2+95],SHED=[M.shed-30,M.slide+10],WALLS=[M.walls-20,M.frozen-60];
+const dense=(P,n=9)=>{const o=[P[0]];for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],k=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/n));for(let j=1;j<=k;j++)o.push([a[0]+(b[0]-a[0])*j/k,a[1]+(b[1]-a[1])*j/k])}return o},smooth=(P,n=3)=>{for(let q=0;q<n;q++)P=P.map((p,i)=>i&&i<P.length-1?[(P[i-1][0]+p[0]*2+P[i+1][0])/4,(P[i-1][1]+p[1]*2+P[i+1][1])/4]:p);return P};
+/** a side road through [x,z] points: leaves and joins at road height, falls evenly in between */
+export const lane=(P)=>{P=smooth(dense(P),4);let l=0;const D=P.map((p,i)=>i?l+=Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]):0),a=F.y(...P[0]),b=F.y(...P.at(-1));return P.map((p,i)=>[p[0],a+(b-a)*D[i]/l,p[1]])};
+export const RIVER=1,CAVE=2;
+export const BRANCHES=[
+ // the old way along the river, past the steaming pools
+ {id:'river',name:'The River Road',hidden:false,lure:.45,width:5.4,wall:6.8,surface:'rough',points:lane([[-54,-414],[-34,-455],[-52,-500],[-30,-552],[-56,-600],[-50,-648],[-76,-706]])},
+ // under the ice, where the light is blue
+ {id:'cave',name:'The Blue Ice Cave',width:4.6,wall:5.6,points:lane([[-30,-1819],[8,-1842],[46,-1838],[86,-1856],[128,-1850],[170,-1874],[212,-1889],[256,-1871]])}];
+/** the leader enters the snow shed: the avalanche lets go */
+export const CUES=[M.shed-60];

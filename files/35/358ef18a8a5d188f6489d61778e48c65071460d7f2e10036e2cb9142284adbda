@@ -1,0 +1,133 @@
+// In-race HUD. Layout keeps the middle of the frame clear: everything hugs the edges.
+import { text, dtext, dsprite, dmeasure, measure, FILLS, INK, mix, mk } from '../font.js';
+import { C, clamp, ease, fmt, ord, poly, lean, plate, disc, checker, icon, ITEMS, ITEM_NAMES, portrait, minimap, twinkle } from './gfx.js';
+import { coin, sparkle } from './kit.js';
+const Q = []; let S; export function resetHud() { Q.length = 0; S = { place: 0, placeT: 9, up: false, item: null, itemT: 9, lapN: 0, split: null, splitT: 9, finalT: 9, wasFinal: false, finT: 0, cd: null, cdT: 9, rollT: 0, rollI: 0, y: {}, boost: 0, toast: 0, toastT: 9, name: null, t: 0, last: 0 } } resetHud();
+const PLACE = { 1: 'gold', 2: 'silver', 3: 'bronze' }, TIER = ['#8f7ae6', '#39e0ff', '#ffb21f', '#ff4fc4'];
+/** Draw a cached sprite scaled about its centre (nearest) */
+const pop = (g, s, st, x, y, k) => { const c = dsprite(s, st), w = Math.round(c.width * k), h = Math.round(c.height * k); g.drawImage(c, Math.round(x - w / 2), Math.round(y - h / 2), w, h) };
+
+export function drawHud(U, H, dt, touch) {
+  const { g, w, h, port, safe } = U, tc = touch.state.active && U.name === 'race', t = (S.t += dt), L = Math.max(12, safe.l + 4), R = w - Math.max(12, safe.r + 4), T = Math.max(10, safe.t + 4), B = h - Math.max(12, safe.b + 4), cx = w >> 1, tt = H.mode === 'time';
+  if ((H.time ?? 0) < S.last - .5) { const x = S.t; resetHud(); S.t = x } S.last = H.time ?? 0;
+  // ---- change detection drives all the pops
+  for (const k of ['placeT', 'itemT', 'splitT', 'finalT', 'cdT']) S[k] += dt;
+  if (H.place && H.place !== S.place) { S.up = H.place < S.place; if (S.place) S.placeT = 0; S.place = H.place }
+  if (H.item !== S.item) { S.item = H.item; if (H.item) S.itemT = 0; } const n = H.lapTimes?.length || 0; if (n !== S.lapN) { if (n > S.lapN && H.left == null) { const v = H.lapTimes[n - 1], prev = Math.min(...H.lapTimes.slice(0, -1)); S.split = { n, v, d: isFinite(prev) ? v - prev : null }; S.splitT = 0 } S.lapN = n }
+  if (H.finalLap && !S.wasFinal) queueBanner('FINAL LAP', '', 'gold', true); S.wasFinal = !!H.finalLap; if (H.countdown !== S.cd) { S.cd = H.countdown; if (H.countdown != null) S.cdT = 0 } S.finT = H.finished ? S.finT + dt : 0;
+  S.boost += ((H.boost || 0) - S.boost) * Math.min(1, dt * 12);
+
+  if (H.jam > .01) jam(U, H.jam); if (H.dust > .01) dust(U, H.dust, t);
+  if (S.boost > .04 && !U.calm) speedLines(g, w, h, S.boost, t);
+
+  // ---- lap, top left
+  if (!H.finished) {
+    if (H.left != null) { const m = Math.max(0, Math.ceil(H.left / 10) * 10), num = m >= 1000 ? (m / 1000).toFixed(1) : String(m); dtext(g, num, L, T, { size: 18 }); dtext(g, m >= 1000 ? 'KM' : 'M', L + dmeasure(num, { size: 18 }) + 4, T + 5, { size: 12, fill: 'ice' }) } else {
+    const lw = dtext(g, 'LAP', L, T + 4, { size: 12, fill: 'ice' }), num = `${Math.min(H.lap || 1, H.laps || 3)}`; dtext(g, num, L + lw + 7, T, { size: 18 }); const nw = dmeasure(num, { size: 18 }); dtext(g, '/' + (H.laps || 3), L + lw + 9 + nw, T + 5, { size: 12, fill: 'violet' }) }
+    if (H.toast != null) { if (H.toast > S.toast) S.toastT = 0; S.toast = H.toast; S.toastT += dt; const p = S.toastT < .22 ? Math.round(Math.sin(S.toastT / .22 * Math.PI) * 4) : 0, X = L + (port ? 86 : 92); coin(g, X, T + 1 - p, 18); dtext(g, String(H.toast), X + 21, T + 5 - (p >> 1), { size: 12, fill: 'gold', tab: true }) }
+  }
+  // ---- timer + pause, top right
+  const pw = 24, px = R - pw, py = T - 3; if (U.name === 'race') { const s = U.hit('pause', px - 4, py - 3, pw + 8, pw + 6, { label: 'Pause', silent: true, ok() { U.emit('pause'); U.go('pause') } }); plate(g, px, py, pw - 4, 20, { s: 4, sh: 2, fill: s.hover || s.down ? FILLS.gold : [C.violet, C.indigo] }); g.fillStyle = s.hover ? INK : '#fff'; g.fillRect(px + 8, py + 5, 3, 10); g.fillRect(px + 13, py + 5, 3, 10) }
+  const tx = px - 10; dtext(g, fmt(H.time), tx, T, { size: 16, a: 1, tab: true, skew: .12 }); let ty = T + 23;
+  if (S.splitT < 3 && S.split) { if (port) ty = T + 82; const e = S.splitT < .25 ? ease.back(S.splitT / .25) : S.splitT > 2.7 ? 1 - ease.in((S.splitT - 2.7) / .3) : 1, q = S.split, X = R + (1 - e) * 170, good = q.d == null || q.d <= 0; plate(g, X - 142, ty, 136, q.d == null ? 18 : 32, { s: 5, fill: good ? ['#27a06a', '#126a5a'] : [C.violet, C.indigo], rim: good ? C.mint : '#8f7ae6' }); text(g, 'LAP ' + q.n, X - 130, ty + 5, { c: C.cream }); text(g, fmt(q.v), X - 11, ty + 5, { a: 1 }); if (q.d != null) { text(g, good ? 'BEST LAP!' : 'to best', X - 134, ty + 19, { c: good ? C.sun : C.dim }); text(g, (q.d > 0 ? '+' : '-') + Math.abs(q.d).toFixed(2), X - 13, ty + 19, { a: 1, c: good ? C.mint : '#ff9a8a' }) } ty += 38 }
+  else if (tt) { const gd = H.ghostDelta; if (gd != null) { dtext(g, (gd > 0 ? '+' : '-') + Math.abs(gd).toFixed(2), tx, ty, { size: 12, fill: gd > 0 ? 'red' : 'mint', a: 1, tab: true }); ty += 18 } if (H.best) { text(g, 'BEST ' + fmt(H.best), tx, ty, { a: 1, c: C.sun }); ty += 14 } }
+
+  // ---- item slot, top centre
+  if (!H.finished && (H.countdown == null || port)) itemSlot(g, U, H, cx, T + (port ? 28 : 0), t, dt);
+
+  // ---- big position numeral
+  if (S.place && !tt && !H.finished) {
+    const sz = tc || port ? 44 : 58, x = L + 2, y = tc ? T + 30 : port ? T + 30 : B - sz, p = S.placeT, k = p < .3 ? 1 + (S.up ? .55 : -.25) * (1 - p / .3) ** 2 : 1, sh = !S.up && p < .3 && !U.calm ? Math.sin(p * 90) * 3 * (1 - p / .3) : 0, st = { size: sz, fill: PLACE[S.place] || 'violet', ow: 3, depth: 3 }, c = dsprite(String(S.place), st), W = c.width - 28;
+    if (p < .45 && S.up) { const r = 18 + p * 90; for (let i = 0; i < 8; i++) { const a = i * .785 + .3; twinkle(g, x + W / 2 + Math.cos(a) * r, y + sz / 2 + Math.sin(a) * r * .8, 5 * (1 - p / .45), i % 2 ? C.sun : '#fff') } }
+    pop(g, String(S.place), st, x + W / 2 + sh, y + sz / 2 + 1, k); dtext(g, ord(S.place), x + W - Math.round(sz * .12), y + sz - 18, { size: 16, fill: 'white' });
+  }
+  // ---- friends' names over their karts
+  for (const q of H.tags || []) { g.globalAlpha = q.a; text(g, q.who, q.x, q.y, { a: .5, c: '#fff' }); g.globalAlpha = 1 }
+  // ---- running order, left edge
+  if (H.order?.length && !tt && !H.finished) {
+    const O = [...H.order].sort((a, b) => a.place - b.place), rh = tc && !port ? 20 : 24, s = tc && !port ? 16 : 20, y0 = tc ? T + 86 : port ? T + 90 : T + 34; if (!(tc && port && h < 560)) O.forEach((o, i) => {
+      const y1 = y0 + i * rh, yy = S.y[o.id] ?? y1, y = S.y[o.id] = yy + (y1 - yy) * Math.min(1, dt * 12), x = L + 1 + (o.me ? 3 : 0), r = U.racer(o.id); if (o.me) lean(g, x + s - 6, y - 2, 30, s + 4, INK, 5), lean(g, x + s - 6, y, 27, s, [C.sun, C.orange], 4); else { g.globalAlpha = .6; lean(g, x + s - 4, y, 21, s, INK, 4); g.globalAlpha = 1 } portrait(g, { ...r, color: o.color || r.color }, x, y, s, { rim: o.me ? '#fff' : INK }); text(g, String(o.place), x + s + 7, y + (s - 8 >> 1), { c: o.me ? INK : '#fff', o: o.me ? null : INK }); if (o.who) { text(g, o.who, x + s + 28, y + (s - 8 >> 1) - 4, { c: o.me ? C.sun : '#fff' }); if (o.ping != null) text(g, o.ping + ' ms', x + s + 28, y + (s - 8 >> 1) + 5, { c: o.ping < 80 ? C.mint : o.ping < 140 ? C.sun : '#ff8a8a' }) }
+    });
+  }
+  // ---- minimap
+  if (H.path?.length && !H.finished) {
+    const mw = port ? 84 : 96, mh = port ? 92 : tc ? 84 : 104, M = minimap(H.path, mw, mh), x = R - mw, y = tc || port ? ty + 2 : B - mh - 92; if (!(S.splitT < 3 && (tc || port))) {
+      g.globalAlpha = .92; for (const b of H.branches || []) if (b.fork) lane(g, M, b, x, y); g.drawImage(M.c, x, y); for (const b of H.branches || []) if (!b.fork) dashes(g, M, b, x, y); g.globalAlpha = 1; const D = [...(H.dots || [])].sort((a, b) => !!a.me - !!b.me); for (const d of D) { const [a, b] = M.at(d.x, d.z), r = d.me ? 4.5 + Math.sin(t * 8) * .6 : 3; disc(g, x + a, y + b, r + 1.4, INK); if (d.me) disc(g, x + a, y + b, r + .4, '#fff'); disc(g, x + a, y + b, d.me ? r - 1 : r, d.color || '#fff') }
+    }
+  }
+  // ---- speed. Drift charge has no bar: the sparks at the back wheels show it
+  if (!H.finished) { const by = tc && port ? h - safe.b - 26 : B - 6; if (tc || port) readout(g, H, cx, by); else gauge(g, H, R - 40, B - 40, t, dt, U.calm) }
+
+  if (H.warning) incoming(g, U, H, t); if (H.hammer && !H.finished) hammerWarn(g, U, H, t); if (H.wrongWay && !H.finished) wrongWay(g, U, t);
+
+  if (S.cd != null && (S.cd > 0 || S.cdT < .9)) countdown(U, S.cd, S.cdT, t); if (H.finished) finish(U, H, S.finT);
+  touch.draw(g, H);
+}
+
+/** The other way of a fork: a solid line, red dashes while it is closed */
+function lane(g, M, b, x, y) { for (const [r, c] of [[2.6, INK], [1.3, b.shut ? '#ff5a3a' : '#ffffff']]) { g.strokeStyle = c; g.lineWidth = r * 2; g.lineCap = 'round'; g.setLineDash(b.shut && r < 2 ? [3, 5] : []); g.beginPath(); b.forEach(([a, c], i) => { const [X, Y] = M.at(a, c); i ? g.lineTo(x + X, y + Y) : g.moveTo(x + X, y + Y) }); g.stroke() } g.setLineDash([]) }
+/** Discovered hidden route: dotted mint line on the minimap */
+function dashes(g, M, b, x, y) { let px, py, d = 0; for (const [a, c] of b) { const [X, Y] = M.at(a, c); if (px != null) { const l = Math.hypot(X - px, Y - py), n = Math.ceil(l); for (let i = 0; i < n; i++) { d += l / n; const u = i / n, on = d % 6 < 4; g.fillStyle = on ? C.mint : INK; const qx = Math.round(x + px + (X - px) * u), qy = Math.round(y + py + (Y - py) * u); if (on) { g.fillStyle = INK; g.fillRect(qx - 2, qy - 2, 5, 5); g.fillStyle = C.mint; g.fillRect(qx - 1, qy - 1, 3, 3) } } } px = X; py = Y } }
+// Jam on the windscreen: blobs hold on, then slide off one after another as hud.jam falls to 0
+const blobs = []; function blob(i) { if (blobs[i]) return blobs[i]; const r = [46, 34, 40, 28, 36, 24, 44, 30][i % 8], c = mk(r * 2 + 8, r * 3), g = c.getContext('2d'), R = n => { const v = Math.sin(i * 91.7 + n * 47.3) * 9999; return v - Math.floor(v) }, cx = r + 4, cy = r + 2, B = (k, col, dx = 0, dy = 0) => { disc(g, cx + dx, cy + dy, r * .68 * k, col); for (let j = 0; j < 8; j++) { const a = j * .785 + R(j), d = r * (.5 + .22 * R(j + 9)); disc(g, cx + dx + Math.cos(a) * d * k, cy + dy + Math.sin(a) * d * k, r * (.2 + .16 * R(j + 20)) * k, col) } for (let j = 0; j < 3; j++) { const X = cx + dx + (j - 1) * r * .42, l = r * (.8 + .75 * R(j + 30)) * k; g.fillStyle = col; g.fillRect(Math.round(X - 3 * k), Math.round(cy + dy), Math.round(6 * k), Math.round(l)); disc(g, X, cy + dy + l, 4.5 * k, col) } }; B(1, '#5a0a2a'); B(.93, '#c8143f'); B(.72, '#ee2f58', -2, -3); disc(g, cx - r * .28, cy - r * .32, r * .14, '#ffb0c0', r * .08); for (let j = 0; j < 7; j++) { g.fillStyle = '#ffd98a'; g.fillRect(Math.round(cx + (R(j + 50) - .5) * r), Math.round(cy + (R(j + 60) - .5) * r), 2, 3) } return blobs[i] = c }
+function jam(U, k) { const { g, w, h } = U, P = [[.14, .3], [.86, .26], [.33, .12], [.68, .14], [.07, .68], [.93, .64], [.5, .3], [.27, .6], [.74, .58]]; P.forEach(([x, y], i) => { const a = clamp((k - (i * 5 % 9) / 9 * .7) / .3); if (a <= 0) return; const c = blob(i), s = 1 - ease.in(1 - a); g.globalAlpha = i === 6 ? .8 * s : .94 * Math.min(1, s * 1.6); g.drawImage(c, Math.round(x * w - c.width / 2), Math.round(y * h - c.width / 2 + (1 - s) * 80)) }); g.globalAlpha = 1 }
+
+// Ribbon queue: FINAL LAP, lap changes, secret routes. Sits above the horizon so the road stays visible
+export function queueBanner(t, sub = '', fill = 'hot', first = false) { const b = { t, sub, fill, p: 0 }; if (first && Q.length && Q[0].p === 0) Q.unshift(b); else if (first) Q.splice(1, 0, b); else Q.push(b); if (Q.length > 4) Q.pop() }
+export function drawBanners(U, dt) { const b = Q[0]; if (!b) return; b.p += dt; if (b.p > 1.8) { Q.shift(); return } banner(U, b.p, 1.8, U.port ? 112 : 62, b.t, b.fill, b.sub); if (b.fill === 'mint') sparkle(U, U.w / 2, (U.port ? 112 : 62) + 18, 130) }
+
+function itemSlot(g, U, H, cx, y, t, dt) {
+  const s = 44, x = cx - s / 2, roll = H.rolling, p = S.itemT, k = !roll && p < .28 ? 1 + .5 * (1 - p / .28) ** 2 : 1, on = roll || H.item; S.boxT = on ? (S.boxT || 0) + dt : 0; if (!on) return; const pop = Math.min(1, S.boxT / .2), z = pop < 1 ? 1 - (1 - pop) ** 3 * 1.0 + Math.sin(pop * Math.PI) * .18 : 1; g.save(); g.translate(cx, y + s / 2); g.scale(z, z); g.translate(-cx, -y - s / 2); g.fillStyle = INK; g.fillRect(x - 5, y - 3, s + 10, s + 6); g.fillRect(x - 3, y - 5, s + 6, s + 10); g.fillStyle = roll ? (Math.floor(t * 12) % 2 ? C.sun : C.pink) : '#fff'; g.fillRect(x - 2, y - 2, s + 4, s + 4); poly(g, [x + 1, y + 1, x + s - 1, y + 1, x + s - 1, y + s - 1, x + 1, y + s - 1], ['#5a48b8', '#2b2160']);
+  if (roll) { S.rollT += dt * 11; const f = S.rollT % 1, i = Math.floor(S.rollT); g.save(); g.beginPath(); g.rect(x + 1, y + 1, s - 2, s - 2); g.clip(); for (let j = -1; j < 1; j++) g.drawImage(icon(ITEMS[(((i - j) % ITEMS.length) + ITEMS.length) % ITEMS.length]), x + 4, Math.round(y + 4 + (j + f) * s)); g.restore() }
+  else if (H.item) { const q = Math.round(36 * k); g.drawImage(icon(H.item), Math.round(cx - q / 2), Math.round(y + s / 2 - q / 2), q, q); if (p < .35) for (let i = 0; i < 6; i++) { const a = i * 1.047; twinkle(g, cx + Math.cos(a) * (20 + p * 60), y + s / 2 + Math.sin(a) * (20 + p * 60), 4 * (1 - p / .35), C.sun) } if (H.itemCount > 1) { disc(g, x + s, y + s - 1, 10, INK); disc(g, x + s, y + s - 1, 8, FILLS.gold); text(g, '×' + H.itemCount, x + s + 1, y + s - 5, { a: .5, c: INK, o: null }) } if (p < 1.4) text(g, ITEM_NAMES[H.item] || H.item, cx, y + s + 7, { a: .5, c: C.sun }) } g.restore();
+}
+// Old-school rev counter with the speed in the middle: grey, orange, red blocks light up round the dial
+let dial; const G0 = 2.3, G1 = 7.12, GN = 30, GMAX = 120, zone = u => u < .6 ? ['#e2e6f0', '#8f96ac', '#3a3a52'] : u < .8 ? ['#ffc24a', '#ff8a1a', '#57341c'] : ['#ff7a6a', '#f0203a', '#5a1626'];
+function block(g, cx, cy, i, r0, r1, c) { const a = G0 + (G1 - G0) * (i + .1) / GN, b = G0 + (G1 - G0) * (i + .9) / GN; poly(g, [cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, cx + Math.cos(b) * r1, cy + Math.sin(b) * r1, cx + Math.cos(b) * r0, cy + Math.sin(b) * r0], c) }
+function gauge(g, H, cx, cy, t, dt, calm) {
+  if (!dial) { dial = mk(92, 92); const d = dial.getContext('2d'); disc(d, 46, 47, 43, INK); disc(d, 46, 46, 42, INK); disc(d, 46, 46, 40.5, '#aab0c4'); disc(d, 46, 46, 39, '#5b6078'); disc(d, 46, 46, 37.5, ['#2c2a44', '#1a1830', '#100e20']); for (let i = 0; i < GN; i++) block(d, 46, 46, i, 28, 35, zone((i + .5) / GN)[2]); for (let i = 0; i <= 6; i++) { const a = G0 + (G1 - G0) * i / 6, c = Math.cos(a), s = Math.sin(a); d.fillStyle = i > 4 ? '#ff5a5a' : '#dfe4f2'; for (let r = 23; r < 27; r++) d.fillRect(Math.round(46 + c * r) , Math.round(46 + s * r), 1, 1) } }
+  const v = Math.abs(H.speed || 0); S.dial = (S.dial ?? 0) + (v - (S.dial ?? 0)) * Math.min(1, dt * 14); const u = clamp(S.dial / GMAX), hot = u > .8 && !calm, x = Math.round(cx) + (hot ? Math.round(Math.sin(t * 61) * .8) : 0), y = Math.round(cy) + (hot ? Math.round(Math.cos(t * 53) * .8) : 0);
+  g.globalAlpha = .94; g.drawImage(dial, x - 46, y - 46); g.globalAlpha = 1; const n = u * GN; for (let i = 0; i < n; i++) { const z = zone((i + .5) / GN); block(g, x, y, i, 28, 35, i + 1 > n - .01 || i % 1 ? z[0] : [z[0], z[1]]) }
+  const a = G0 + (G1 - G0) * u, c = Math.cos(a), s = Math.sin(a); poly(g, [x + c * 37, y + s * 37, x + c * 21 - s * 2.4, y + s * 21 + c * 2.4, x + c * 21 + s * 2.4, y + s * 21 - c * 2.4], '#fff');
+  dtext(g, String(Math.round(v)), x + 1, y - 10, { size: 18, a: .5, fill: u > .8 ? 'red' : u > .6 ? 'hot' : 'white', tab: true }); text(g, 'MPH', x + 1, y + 12, { a: .5, c: '#dfe4f2' });
+}
+// small speed readout for touch screens, where the round gauge has no room
+function readout(g, H, cx, y) { dtext(g, String(Math.round(H.speed || 0)), cx + 2, y - 5, { size: 16, a: 1, fill: S.boost > .1 ? 'hot' : 'white', tab: true }); text(g, 'mph', cx + 7, y + 3, { c: C.cream }) }
+function speedLines(g, w, h, k, t) {
+  const f = Math.floor(t * 24), rnd = i => { const v = Math.sin(i * 127.1 + f * 31.7) * 43758.5; return v - Math.floor(v) }; g.globalAlpha = Math.min(.8, k * .9);
+  for (let i = 0; i < 38; i++) { const a = rnd(i) * 6.283, ca = Math.cos(a), sa = Math.sin(a), sx = w * .62, sy = h * .68, r0 = 1.15, r1 = .88 - .3 * k * rnd(i + 50), v = 2 + 4.5 * rnd(i + 90); const X = w / 2 + ca * sx * r0, Y = h * .48 + sa * sy * r0, x = w / 2 + ca * sx * r1, y = h * .48 + sa * sy * r1, l = Math.hypot(X - x, Y - y); poly(g, [X - (Y - y) / l * v, Y + (X - x) / l * v, x, y, X + (Y - y) / l * v, Y - (X - x) / l * v], i % 5 === 0 ? '#bdf6ff' : '#fff') } g.globalAlpha = 1;
+}
+function banner(U, p, d, y, s, fill, sub = '') {
+  const { g, w, t } = U, a = ease.out(p / .22), z = ease.in((p - d + .3) / .3), H0 = sub ? 60 : 46, green = fill === 'mint', X = -w * (1 - a) + w * z * 1.2, sz = Math.min(U.port || sub ? 28 : 32, Math.floor(32 * (w - 40) / Math.max(1, dmeasure(s, { size: 32 })))), oy = sub ? -9 : 0; poly(g, [X - 30, y - 4, X + w + 40, y - 14, X + w + 40, y + H0 - 6, X - 30, y + H0 + 6], INK); poly(g, [X - 30, y, X + w + 40, y - 10, X + w + 40, y + H0 - 10, X - 30, y + H0 + 2], green ? ['#2fc88a', '#14806a', '#0f4a5a'] : ['#ff5a9e', '#c41f86', '#5a1f9a']);
+  g.save(); for (const [Y, o] of [[y - 1, 1], [y + H0 - 8, -1]]) for (let i = 0; i < w / 20 + 3; i++) { const q = Math.floor(X - 30 + i * 20), Y1 = Math.round(Y - (i * 20) / (w + 70) * 10); checker(g, q, Y1, 20, 8, U.st * 60 * o, '#fff', INK, 4) } g.restore();
+  const q = clamp((p - .1) / .25), k = 1 + 1.2 * (1 - q) ** 3; if (q > 0 && z <= 0) pop(g, s, { size: sz, fill, ow: 3, depth: 3 }, w / 2, y + H0 / 2 - 3 + oy, k); else if (z > 0) pop(g, s, { size: sz, fill, ow: 3, depth: 3 }, w / 2 + z * w, y + H0 / 2 - 3 + oy, 1); if (sub && q >= 1) text(g, sub, w / 2 + z * w, y + H0 - 21, { a: .5, c: C.cream });
+}
+function countdown(U, n, p, t) {
+  const { g, w, h, port } = U, cx = w / 2, y0 = (port ? 150 : 16) + (n === 3 ? (1 - ease.back(p / .25)) * -80 : 0) - (n === 0 ? ease.in((p - .4) / .4) * 110 : 0), lit = n === 0 ? 3 : 4 - n;
+  g.fillStyle = INK; g.fillRect(cx - 62, y0 - 4, 124, 44); g.fillStyle = '#8f7ae6'; g.fillRect(cx - 60, y0 - 2, 120, 40); poly(g, [cx - 59, y0 - 1, cx + 59, y0 - 1, cx + 59, y0 + 37, cx - 59, y0 + 37], ['#3a2d78', '#1c1442']); for (let i = 0; i < 3; i++) { const x = cx - 36 + i * 36, on = i < lit, c = n === 0 ? ['#f0ffd8', '#4be38a', '#118a5a'] : ['#ffd9c0', '#ff4a4a', '#a81a4a']; if (on) { g.globalAlpha = .35; disc(g, x, y0 + 18, 19, n === 0 ? C.mint : C.red); g.globalAlpha = 1 } disc(g, x, y0 + 18, 14, INK); disc(g, x, y0 + 18, 12, on ? c : ['#2b2160', '#191038']); if (on) { g.fillStyle = '#fff'; g.fillRect(x - 6, y0 + 10, 4, 3) } }
+  const k = p < .22 ? 2.4 - 1.4 * ease.out(p / .22) : 1 - ease.in((p - .75) / .25) * .3, y = port ? 270 : 128; if (n === 0) { for (let i = 0; i < 12; i++) { const a = i * .5236, r = 40 + ease.out(p / .5) * 90; if (p < .5) line3(g, cx, y, a, r, r + 26 * (1 - p * 2), i % 2 ? C.sun : '#fff') } g.globalAlpha = 1 - ease.in((p - .55) / .35); pop(g, 'GO!', { size: 72, fill: 'gold', ow: 4, depth: 5, dc: '#8a1f9a' }, cx, y, k); g.globalAlpha = 1 } else { g.globalAlpha = clamp((1.05 - p) * 5); pop(g, String(n), { size: 72, fill: n === 1 ? 'hot' : n === 2 ? 'pink' : 'ice', ow: 4, depth: 4 }, cx, y, k); g.globalAlpha = 1 }
+}
+const line3 = (g, cx, cy, a, r0, r1, c) => { const x = Math.cos(a), y = Math.sin(a) * .7; poly(g, [cx + x * r0 - y * 4, cy + y * r0 + x * 4, cx + x * r1, cy + y * r1, cx + x * r0 + y * 4, cy + y * r0 - x * 4], c) };
+function finish(U, H, p) {
+  const { g, w, h, port } = U, y = port ? 190 : 104; banner(U, Math.min(p, 1), 9, y, 'FINISH!', 'gold'); if (p > .5 && H.place && H.mode !== 'time') { const q = clamp((p - .5) / .25), k = 1 + 1.4 * (1 - q) ** 2; pop(g, H.place + ord(H.place), { size: 52, fill: PLACE[H.place] || 'violet', ow: 4, depth: 4 }, w / 2, y + 88, k) } if (p > .8) { const s = fmt(H.time); dtext(g, s, w / 2, y + (H.mode === 'time' ? 70 : 128), { size: 18, a: .5, tab: true }) }
+  if (H.place <= 3 && !U.calm) for (let i = 0; i < 40; i++) { const s = i * 91.7, x = ((s * 7.3 + Math.sin(p * 2 + i) * 20) % w + w) % w, Y = ((p * (60 + i % 7 * 14) + s * 3.1) % (h + 40)) - 20; g.fillStyle = [C.sun, C.pink, C.cyan, C.mint, '#fff'][i % 5]; g.fillRect(Math.round(x), Math.round(Y), 3 + (Math.floor(p * 8 + i) % 2) * 2, 5 - (Math.floor(p * 8 + i) % 2) * 2) }
+}
+function incoming(g, U, H, t) {
+  const W = typeof H.warning === 'object' ? H.warning : { side: H.side ?? H.warningSide }, s = W.side === 'left' || W.side < -.2 ? -1 : W.side === 'right' || W.side > .2 ? 1 : 0, on = Math.floor(t * 9) % 2, { w, h, port } = U, tc = !port && U.touch?.active, y = port ? h * .52 : h - (H.hammer ? 122 : 62), x = w / 2 + s * (port ? 100 : tc ? Math.min(100, w * .17) : Math.min(170, w * .27)), c = on ? C.red : C.sun;
+  g.globalAlpha = on ? .55 : .25; if (s <= 0) for (let i = 0; i < 4; i++) g.fillStyle = C.red, g.fillRect(i * 3, h * .3, 3 - i * .6, h * .5); if (s >= 0) for (let i = 0; i < 4; i++) g.fillStyle = C.red, g.fillRect(w - 3 - i * 3, h * .3, 3, h * .5); g.globalAlpha = 1;
+  poly(g, [x, y - 27, x + 30, y, x, y + 27, x - 30, y], INK); poly(g, [x, y - 24, x + 27, y, x, y + 24, x - 27, y], c); poly(g, [x, y - 20, x + 22, y, x, y + 20, x - 22, y], '#3a1040'); g.drawImage(icon('rocket'), x - 18, y - 19); text(g, 'INCOMING!', x, y + 29, { a: .5, c });
+}
+// the Golden Hammer is after you: how long until it lands, and what helps
+function hammerWarn(g, U, H, t) {
+  const { w, h, port } = U, q = H.hammer, safe = q.shield, y = port ? 236 : h - 54, W = 228, x = Math.round(w / 2 - W / 2), k = clamp(q.left / 4.5), hot = q.over ? .5 + .5 * Math.sin(t * 9) : .25, line = safe ? 'SHIELD UP. YOU ARE SAFE!' : H.item === 'shield' ? 'USE YOUR SHIELD NOW!' : q.over ? 'RIGHT ABOVE YOU!' : 'IT IS COMING FOR YOU!', c = safe ? C.cyan : C.sun;
+  plate(g, x, y, W, 46, { fill: safe ? ['#1f7cb8', '#17305e'] : [mix('#b0341c', '#ff5a2a', hot), '#5a1030'], rim: c, rimW: 2, s: 8 }); const z = q.over ? 42 + Math.round(3 * Math.sin(t * 9)) : 40; g.drawImage(icon('hammer'), Math.round(x + 24 - z / 2), Math.round(y + 21 - z / 2), z, z);
+  dtext(g, 'GOLDEN HAMMER', x + 50, y + 6, { size: 12, fill: 'gold' }); text(g, line, x + 50, y + 24, { c: '#fff' }); g.fillStyle = INK; g.fillRect(x + 50, y + 36, W - 62, 5); g.fillStyle = c; g.fillRect(x + 51, y + 37, Math.round((W - 64) * k), 3); if (H.item === 'shield' && !safe) g.drawImage(icon('shield'), x + W - 26, y - 10, 28, 28);
+}
+function dust(U, k, t) { const { g, w, h } = U, a = Math.min(1, k * 1.3); g.globalAlpha = .5 * a; g.fillStyle = '#fff8ec'; g.fillRect(0, 0, w, h); for (let i = 0; i < 12; i++) { const x = (i * .618 % 1) * w + Math.sin(t * .9 + i) * 14, y = (i * .377 % 1) * h + (1 - k) * 40, r = 46 + i % 4 * 16; g.globalAlpha = .26 * a; disc(g, x, y, r, '#ffffff'); disc(g, x, y, r * .7, '#fffdf6') } g.globalAlpha = 1 }
+function wrongWay(g, U, t) { const { w, port } = U, x = w / 2, y = port ? 210 : 82; if (t * 2.4 % 1 > .82) return; plate(g, x - 96, y, 186, 40, { fill: ['#ff6a5a', '#c41f56'], rim: '#fff', rimW: 2, s: 10 }); g.save(); const X = x - 70, Y = y + 20; disc(g, X, Y - 1, 12, '#fff'); disc(g, X, Y - 1, 8, '#d83a56'); g.fillStyle = '#d83a56'; g.fillRect(X - 13, Y, 12, 14); poly(g, [X - 15, Y, X - 3, Y, X - 9, Y + 9], '#fff'); g.restore(); dtext(g, 'WRONG WAY', x + 16, y + 12, { size: 16, a: .5 }) }
+
+const KIND = { info: [[C.violet, C.indigo], '#8f7ae6', '#fff'], good: [['#3ad08a', '#167a66'], '#c8ffd8', '#fff'], bad: [['#ff6a6a', '#b01a56'], '#ffc0b0', '#fff'], item: [[C.sun, C.orange], '#fff', INK] };
+export function drawToasts(U, L, dt) {
+  const { g, w, port } = U, race = U.name === 'race'; for (let i = L.length; i--;) if ((L[i].t += dt) > 2.2) L.splice(i, 1);
+  L.forEach((q, i) => { const a = ease.back(q.t / .22) * (1 - ease.in((q.t - 2) / .2)), tw = measure(q.text) + 26, [f, r, c] = KIND[q.kind] || KIND.info, y = (race ? (port ? 110 : 66) : U.h - 64) + i * 24 * (race ? 1 : -1); if (a <= .02) return; g.globalAlpha = clamp(a); plate(g, w / 2 - tw / 2 + (1 - a) * 30, y, tw, 18, { fill: f, rim: r, s: 5 }); text(g, q.text, w / 2 + 3 + (1 - a) * 30, y + 5, { a: .5, c, o: c === INK ? null : INK }); g.globalAlpha = 1 });
+}

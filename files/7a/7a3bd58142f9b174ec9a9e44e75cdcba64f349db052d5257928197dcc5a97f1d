@@ -1,0 +1,16 @@
+import {T,dome,skyU,seed,freeTree,dress,cutaway} from './util.js';import {Track} from './track.js';import {tidyLanes} from './lanes.js';import {dressUp} from './tracks/dressup.js';import {beast} from './beasts.js';import './props.js';
+// maps with earth banks beside their hidden routes
+const PRESS=new Set(['snow','dino','pirate','garden','reef','maple','dune','train','coast']);
+// Turns a track definition into a renderable world.
+export function buildWorld(def,{quality='high'}={}){
+ const scene=new T.Scene(),track=new Track(def);seed(def.seed||7);
+ const sky=skyU(def.sky),d=dome(sky);scene.add(d);if(def.fog)scene.fog=new T.FogExp2(def.fog.color,def.fog.density);
+ scene.add(new T.HemisphereLight(def.hemi.sky,def.hemi.ground,def.hemi.intensity));
+ const sun=new T.DirectionalLight(def.sun.color,def.sun.intensity),sd=new T.Vector3(...def.sun.dir).normalize();sun.castShadow=true;let S=quality=='low'?1024:2048;sun.shadow.mapSize.set(S,S);const k=sun.shadow.camera,E=quality=='low'?38:52;k.left=k.bottom=-E;k.right=k.top=E;k.near=5;k.far=360;sun.shadow.bias=-.0006;sun.shadow.normalBias=.06;sun.shadow.radius=quality=='low'?1:(def.shadowSoft||2.1);scene.add(sun,sun.target);
+ const live=def.build({scene,track,quality,T,sky})||{};if(!def.tidied)tidyLanes(scene,track,{press:PRESS.has(def.id)});
+ const live2=dressUp(scene,track,def,{high:quality!='low'});if(quality!='low')dress(scene,{noise:def.noise??1});d.material.userData.sky=true;cutaway(scene);
+ // shadow box follows a point a little ahead of the player, snapped to texels to stop shimmer
+ const film=def.arrive?.props?.({scene,track,def});live.finish?.(scene);
+ const m=new T.Matrix4().lookAt(sd,new T.Vector3(),new T.Vector3(0,1,0)),mi=m.clone().invert();
+ const follow=(p,fwd)=>{const c=p.clone();if(fwd)c.addScaledVector(fwd,E*.55);c.applyMatrix4(mi);const texel=2*E/S;c.x=Math.round(c.x/texel)*texel;c.y=Math.round(c.y/texel)*texel;c.applyMatrix4(m);sun.target.position.copy(c);sun.position.copy(c).addScaledVector(sd,170)};
+ const soft=sun.shadow.radius;return{shadow(n){sun.castShadow=n>0;const s=n>1?2048:1024;if(s!=S){S=s;sun.shadow.mapSize.set(S,S);sun.shadow.map?.dispose();sun.shadow.map=null}sun.shadow.radius=n>1?Math.max(soft,2.1):1},def,scene,track,sky,dome:d,post:{...def.post},sun,update(dt,t,p,fwd,race){if(p)follow(p,fwd);film?.update(race?.arr&&race.clock<4?race.clock+3.6+race.arr:-1,dt,race);live.update?.(dt,t,p,race);live2(t,p)},event(n,x){live.event?.(n,x)},deep:live.deep||null,hazardModel:h=>{const m=beast(def.id,h);if(m){live.noMirror?.push(m.obj);return m}return live.hazard?.(h)||null},stage(n){live.stage?.(n)},stageText:live.stageText||def.stageText||{},dispose(){freeTree(scene);this.envRT?.dispose()}}}

@@ -1,0 +1,14 @@
+// RAIJIN PASS: up the thunder god's mountain, round the rim of its crater, and out above the storm. Corners [x, z, radius, height, name]
+import {pass,gutters,finder,laner} from './touge_road.js';
+export const CRATER=[60,-2205,152],CORNERS=[[0,130,0,39.6],[0,-260,120,40,'gate'],[185,-470,78,46,'jizo'],[-100,-650,66,54,'dead'],[170,-840,62,63,'dead2'],[-190,-980,26,75,'h1'],[180,-1080,25,88,'h2'],[-170,-1185,25,101,'h3'],[190,-1285,26,114,'h4'],[-170,-1390,25,127,'h5'],[190,-1490,26,137,'h6'],
+ [-80,-1605,80,140,'gorge'],[-300,-1535,66,146,'mine'],[-480,-1695,62,153,'vents'],[-290,-1845,62,160,'cut'],[-92,-1915,70,166,'rim'],[-92,-2357,150,172,'rim2'],[212,-2357,150,176,'rim3'],[212,-2025,66,180,'rim4'],[420,-1965,62,184,'ash'],
+ [570,-2145,60,191],[420,-2335,62,199,'ash2'],[580,-2515,60,207],[370,-2655,62,216,'bones'],[120,-2585,80,225],[-130,-2685,66,234,'bones2'],[-520,-2605,26,250,'h7'],[-170,-2785,25,266,'h8'],[-540,-2875,25,282,'h9'],[-190,-2980,26,298,'h10'],
+ [-420,-3095,60,311,'high'],[-250,-3265,64,321],[-40,-3175,70,329,'top'],[160,-3295,70,336,'last'],[60,-3530,80,341,'gate2'],[230,-3700,84,344],[80,-3880,84,346],[210,-4060,90,347],[220,-4420,0,348]];
+const R=pass(CORNERS);export const POINTS=R.points,M=R.s,LEN=R.len,F=finder(R),lane=laner(F);
+export const FROM=95,TO=LEN-232,CUT=[M.gorge-FROM,M.rim2-120-FROM],GUTTERS=gutters(R);
+export const MINE=1,THROAT=2;
+export const BRANCHES=[
+ {id:'mine',name:'The Old Mine',hidden:false,lure:.45,width:5.2,wall:6.4,surface:'rough',points:lane([[-180,-1563],[-228,-1592],[-262,-1634],[-252,-1680],[-276,-1722],[-300,-1766],[-288,-1812],[-262,-1856]])},
+ {id:'throat',name:"The Demon's Doorstep",width:4.8,wall:5.8,points:lane([[-92,-2105],[-78,-2153],[-54,-2201],[-40,-2249],[0,-2289],[44,-2327],[104,-2357]])}];
+/** seconds into the race when the song does something: the demon rises, sinks back, comes again, falls apart */
+export const TIMES={rise:132.75,hush:165,again:176.3,fall:215.15};

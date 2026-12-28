@@ -1,0 +1,49 @@
+// Turbo Toast Server: a small window around the game server. Everything that talks to the internet lives in core.cjs. Started by boot.js, which hands over B (files + updates).
+module.exports = B => {
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, dialog, session, powerSaveBlocker, shell } = require('electron'), path = require('node:path'), fs = require('node:fs'), os = require('node:os'), crypto = require('node:crypto');
+const { GameServer, VERSION } = require('./core.cjs'); let win = null, tray = null, S = null, quitting = false, running = false, busy = false, err = ''; const LOG = [];
+Menu.setApplicationMenu(null); app.commandLine.appendSwitch('disable-background-timer-throttling'); for (const s of ['disable-component-update', 'disable-background-networking']) app.commandLine.appendSwitch(s);
+const file = () => path.join(app.getPath('userData'), 'server.json'), logFile = () => path.join(app.getPath('userData'), 'log.txt');
+let cfg = null; function load() { let c = null; try { c = JSON.parse(fs.readFileSync(file(), 'utf8')) } catch { } if (!c || !/^[0-9a-f]{64}$/.test(c.seed)) c = { seed: crypto.randomBytes(32).toString('hex') }; cfg = { port: 27500, open: true, allow: [], ban: [], tray: true, auto: true, ...c }; save() }
+function save() { try { fs.writeFileSync(file() + '.new', JSON.stringify(cfg, null, 1)); fs.renameSync(file() + '.new', file()) } catch (e) { log('Could not save the settings: ' + e.message) } }
+function log(t) { const l = { at: Date.now(), t: String(t).replace(/[^\x20-\x7e]/g, '?').slice(0, 300) }; LOG.push(l); if (LOG.length > 300) LOG.shift(); try { const f = logFile(); if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.old'); fs.appendFileSync(f, new Date(l.at).toISOString() + ' ' + l.t + '\n') } catch { } }
+async function start() { if (running || busy) return; busy = true; err = ''; const C = { ...cfg, seed: Buffer.from(cfg.seed, 'hex') }; S = new GameServer({ cfg: C, log, save: c => { cfg.open = c.open; cfg.allow = c.allow; cfg.ban = c.ban; save() } }); try { await S.start(cfg.port); running = true; log(`Server started on UDP port ${cfg.port}`) } catch (e) { err = e.code === 'EADDRINUSE' ? `Port ${cfg.port} is already in use by another program.` : 'Could not start: ' + e.message; log(err); S = null } busy = false }
+async function stop() { if (!running || busy) return; busy = true; await S.stop(); S = null; running = false; busy = false; log('Server stopped') }
+const lan = () => Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map(i => i.address);
+const state = () => ({ v: VERSION, b: B.v, auto: cfg.auto, next: next?.v || '', big: !!next?.installer, running, busy, err, port: cfg.port, open: cfg.open, lan: lan(), boot: app.isPackaged ? app.getLoginItemSettings().openAtLogin : false, log: LOG.slice(-120), ...(S && running ? S.state() : { peers: [], rooms: [], waiting: [], allow: cfg.allow, ban: cfg.ban.map(b => ({ id: b.id, name: b.name })), junk: 0, inB: 0, outB: 0 }) });
+const does = {
+  start, stop, port: async v => { v = Math.round(+v); if (!(v >= 1024 && v <= 65535)) return; const was = running; if (was) await stop(); cfg.port = v; save(); if (was) await start() }, open: v => { if (S) S.setOpen(v); else { cfg.open = !!v; save() } },
+  kick: v => S?.kick(v), ban: v => S?.ban(v), unban: v => { if (S) S.unban(v); else { cfg.ban = cfg.ban.filter(b => b.id !== v); save() } }, letin: v => S?.letIn(v), refuse: v => S?.refuse(v), forget: v => { if (S) S.forget(v); else { cfg.allow = cfg.allow.filter(b => b.id !== v); save() } },
+  auto: v => { cfg.auto = !!v; save(); if (cfg.auto) look() }, update: () => look(true),
+  boot: v => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!v, args: ['--quiet'] }) }, logs: () => shell.showItemInFolder(logFile()),
+};
+if (!app.requestSingleInstanceLock()) app.quit(); else {
+  app.on('second-instance', show); app.on('web-contents-created', (_, c) => { c.setWindowOpenHandler(() => ({ action: 'deny' })); c.on('will-navigate', e => e.preventDefault()) }); app.on('window-all-closed', () => { });
+  app.on('before-quit', async e => { if (running && !quitting) { e.preventDefault(); quitting = true; await stop(); app.quit() } quitting = true });
+  app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_, __, ok) => ok(false)); load(); powerSaveBlocker.start('prevent-app-suspension');
+    ipcMain.handle('state', e => mine(e) ? state() : null); ipcMain.handle('do', async (e, n, v) => { if (mine(e) && Object.hasOwn(does, n)) { await does[n](v); return state() } });
+    try { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 16, height: 16 })); tray.setToolTip('Turbo Toast Server'); tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open', click: show }, { label: 'Stop the server and quit', click: () => app.quit() }])); tray.on('click', show) } catch { }
+    if (!process.argv.includes('--quiet')) show(); await look(); if (quitting) return; await start(); if (running || /already in use/.test(err)) setTimeout(() => B.good(), 5000); setInterval(look, 3e5);
+  });
+}
+// ---------- updates: only ever while nobody is connected
+let next = null, looking = false, told = 0; const empty = () => !S || !running || !S.state().peers.length;
+async function look(now) {
+  if (looking || quitting) return; looking = true; try {
+    const u = await B.check(8000); next = u; if (!u || !(cfg.auto || now)) return; if (u.installer) { if (told !== u.seq) { told = u.seq; log(`Version ${u.v} needs the new installer`) } return }
+    if (!empty()) { if (told !== u.seq) { told = u.seq; log(`Version ${u.v} is ready. It goes in when everybody has left`) } return }
+    log(`Getting version ${u.v}`); const r = await B.fetch(u); if (!r) return log('The update did not work. It will be tried again'); if (!empty()) return log('Somebody joined, so the update waits for the next start');
+    log(`Starting version ${u.v}`); quitting = true; if (running) await stop(); const quiet = !win?.isVisible(); B.restart(quiet ? [...process.argv.slice(1).filter(a => a !== '--quiet'), '--quiet'] : process.argv.slice(1).filter(a => a !== '--quiet'));
+  } finally { looking = false }
+}
+const mine = e => win && e.sender === win.webContents;
+function show() {
+  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return }
+  win = new BrowserWindow({ width: 980, height: 700, minWidth: 820, minHeight: 560, backgroundColor: '#17112e', title: 'Turbo Toast Server', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, devTools: !app.isPackaged } });
+  win.loadFile(path.join(__dirname, 'ui.html')); let told = cfg.told;
+  win.on('close', e => { if (quitting || !running) { if (!quitting && !running) { quitting = true; app.quit() } return } e.preventDefault(); if (!told) { told = cfg.told = true; save(); dialog.showMessageBoxSync(win, { type: 'info', title: 'Turbo Toast Server', message: 'The server keeps running.', detail: 'You will find it next to the clock (the toast icon). Right-click it there to stop the server and quit.', buttons: ['Got it'] }) } win.hide() });
+  win.on('closed', () => win = null);
+}
+
+};

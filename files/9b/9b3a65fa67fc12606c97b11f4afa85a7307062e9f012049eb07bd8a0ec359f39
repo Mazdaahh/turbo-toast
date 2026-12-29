@@ -17,7 +17,7 @@ export function drawHud(U, H, dt, touch) {
   if (H.finalLap && !S.wasFinal) queueBanner('FINAL LAP', '', 'gold', true); S.wasFinal = !!H.finalLap; if (H.countdown !== S.cd) { S.cd = H.countdown; if (H.countdown != null) S.cdT = 0 } S.finT = H.finished ? S.finT + dt : 0;
   S.boost += ((H.boost || 0) - S.boost) * Math.min(1, dt * 12);
 
-  if (H.jam > .01) jam(U, H.jam); if (H.dust > .01) dust(U, H.dust, t);
+  if (H.jam > .01) jam(U, H.jam); if (H.dust > .01) dust(U, H.dust, t); if (H.yolk > .01) yolk(U, H.yolk, t);
   if (S.boost > .04 && !U.calm) speedLines(g, w, h, S.boost, t);
 
   // ---- lap, top left
@@ -127,6 +127,11 @@ function hammerWarn(g, U, H, t) {
   plate(g, x, y, W, 46, { fill: safe ? ['#1f7cb8', '#17305e'] : [mix('#b0341c', '#ff5a2a', hot), '#5a1030'], rim: c, rimW: 2, s: 8 }); const z = q.over ? 42 + Math.round(3 * Math.sin(t * 9)) : 40; g.drawImage(icon('hammer'), Math.round(x + 24 - z / 2), Math.round(y + 21 - z / 2), z, z);
   dtext(g, 'GOLDEN HAMMER', x + 50, y + 6, { size: 12, fill: 'gold' }); text(g, line, x + 50, y + 24, { c: '#fff' }); g.fillStyle = INK; g.fillRect(x + 50, y + 36, W - 62, 5); g.fillStyle = c; g.fillRect(x + 51, y + 37, Math.round((W - 64) * k), 3); if (H.item === 'shield' && !safe) g.drawImage(icon('shield'), x + W - 26, y - 10, 28, 28);
 }
+// a cracked egg running down the screen. The edges stay free, so the road is never completely gone
+let EGGC = null;
+function eggArt() { const c = document.createElement('canvas'); c.width = 300; c.height = 250; const g = c.getContext('2d'), P = [[150, 92, 78], [84, 84, 46], [218, 80, 48], [58, 128, 26], [246, 126, 28], [108, 150, 44], [190, 152, 46], [150, 40, 34], [104, 46, 26], [200, 42, 24]], D = [[78, 196, 13], [116, 232, 11], [178, 220, 14], [226, 184, 11]]; for (const [col, o] of [['#c9c2d8', 5], ['#fffdf6', 0]]) { for (const [x, y, r] of P) disc(g, x, y + o, r, col); for (const [x, y, r] of D) { g.fillStyle = col; g.fillRect(x - r, 120, r * 2, y - 120 + o); disc(g, x, y + o, r, col) } }
+  disc(g, 154, 104, 47, '#e07a10'); disc(g, 152, 100, 46, '#ffae1e'); disc(g, 148, 95, 38, '#ffc93a'); disc(g, 134, 80, 9, '#fff6c8'); disc(g, 148, 72, 4, '#fff6c8'); for (const [x, y, a] of [[70, 60, 0], [236, 60, 1], [92, 134, 1], [214, 128, 0]]) poly(g, [x, y, x + 13, y - 6 + a * 8, x + 17, y + 6, x + 6, y + 10 - a * 5], ['#f3d9b8', '#d9b184']); return c }
+function yolk(U, k, t) { const { g, w, h } = U, c = EGGC || (EGGC = eggArt()), z = h * .74 / 250, q = 1 - k, W = c.width * z, H = c.height * z * (1 + q * .35); g.globalAlpha = Math.min(1, k * 2.2) * .97; g.drawImage(c, Math.round(w / 2 - W / 2 + Math.sin(t * 2) * 2), Math.round(h * .04 + q * q * h * .8), Math.round(W), Math.round(H)); const s = Math.round(h * .3); for (const [x, y, e] of [[.1, .12, 1], [.87, .3, .8]]) g.drawImage(c, Math.round(x * w - s * e / 2), Math.round(y * h + q * h * .7), Math.round(s * e * 1.2), Math.round(s * e)); g.globalAlpha = 1 }
 function dust(U, k, t) { const { g, w, h } = U, a = Math.min(1, k * 1.3); g.globalAlpha = .5 * a; g.fillStyle = '#fff8ec'; g.fillRect(0, 0, w, h); for (let i = 0; i < 12; i++) { const x = (i * .618 % 1) * w + Math.sin(t * .9 + i) * 14, y = (i * .377 % 1) * h + (1 - k) * 40, r = 46 + i % 4 * 16; g.globalAlpha = .26 * a; disc(g, x, y, r, '#ffffff'); disc(g, x, y, r * .7, '#fffdf6') } g.globalAlpha = 1 }
 function wrongWay(g, U, t) { const { w, port } = U, x = w / 2, y = port ? 210 : 82; if (t * 2.4 % 1 > .82) return; plate(g, x - 96, y, 186, 40, { fill: ['#ff6a5a', '#c41f56'], rim: '#fff', rimW: 2, s: 10 }); g.save(); const X = x - 70, Y = y + 20; disc(g, X, Y - 1, 12, '#fff'); disc(g, X, Y - 1, 8, '#d83a56'); g.fillStyle = '#d83a56'; g.fillRect(X - 13, Y, 12, 14); poly(g, [X - 15, Y, X - 3, Y, X - 9, Y + 9], '#fff'); g.restore(); dtext(g, 'WRONG WAY', x + 16, y + 12, { size: 16, a: .5 }) }
 

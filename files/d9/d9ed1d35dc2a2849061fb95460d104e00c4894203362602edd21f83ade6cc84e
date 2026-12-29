@@ -20,7 +20,7 @@ export class Rig{
   this.mat=racerMaterial(model.atlas);this.u=this.mat.userData.u;const mesh=this.mesh=new T.SkinnedMesh(model.geometry,this.mat);mesh.castShadow=mesh.receiveShadow=true;mesh.boundingSphere=model.geometry.boundingSphere.clone();mesh.boundingBox=model.geometry.boundingBox.clone();
   root.updateMatrixWorld(true);root.add(mesh);mesh.bind(new T.Skeleton(list),new T.Matrix4());
   // glass: first only its depth, then the glass itself, so you look through the front once and never at a jumble of inner faces
-  this.glass=(driver,kart)=>{const m=this.mat;this.u.uPrism.value.set(driver?1:0,kart?1:0);if(!driver&&!kart||this.pre)return;m.transparent=true;m.needsUpdate=true;const d=racerMaterial(model.atlas,this.u);/* the very same dents and settings, or the two would not line up */d.colorWrite=false;d.transparent=true;const p=this.pre=new T.SkinnedMesh(model.geometry,d);p.boundingSphere=mesh.boundingSphere;p.boundingBox=mesh.boundingBox;p.renderOrder=2;mesh.renderOrder=3;root.add(p);p.bind(mesh.skeleton,mesh.bindMatrix)};
+  this.glass=(driver,kart)=>{const m=this.mat;this.u.uPrism.value.set(+driver,+kart);if(!driver&&!kart||this.pre)return; /* 1 = clear glass, 2 = Black Diamond */m.transparent=true;m.needsUpdate=true;const d=racerMaterial(model.atlas,this.u);/* the very same dents and settings, or the two would not line up */d.colorWrite=false;d.transparent=true;const p=this.pre=new T.SkinnedMesh(model.geometry,d);p.boundingSphere=mesh.boundingSphere;p.boundingBox=mesh.boundingBox;p.renderOrder=2;mesh.renderOrder=3;root.add(p);p.bind(mesh.skeleton,mesh.bindMatrix)};
   // soft contact shadow
   this.blob=new T.Mesh(blobGeo(),blobMat());this.blob.position.y=.035;this.blob.renderOrder=1;root.add(this.blob);
   // anchors
@@ -61,7 +61,7 @@ export class Rig{
   this.def.event?.(this,n);this.veh.event?.(this,n)}
  // set a free-arm target: out/up/fwd in arm lengths from the shoulder. q 0 = left, 1 = right
  reach(q,k,x,y,z){const a=this.P.arm[q];if(k<a.k)return;a.k=k;a.x=x;a.y=y;a.z=z}
- update(dt,st){dt=cl(dt,0,.1);if(!(dt>0))return;const s=st,{sp,P,b,E,def}=this,t=this.t+=dt,mood=s.mood||'race';this.dt=dt;this.u.uT.value=t;
+ update(dt,st){dt=cl(dt,0,.1);if(!(dt>0))return;const s=st,{sp,P,b,E,def}=this,t=this.t+=dt,mood=s.mood||'race';this.dt=dt;this.u.uT.value=t;if(this.u.uPrism.value.x>1||this.u.uPrism.value.y>1){const g=this.u.uGal.value,e=1-Math.exp(-dt*5);/* Black Diamond: drifting heats the cuts, boosting wakes the galaxy, and the stars stream past inside as you drive */g.x+=((s.drift?1:0)-g.x)*e;g.y+=(Math.min(1,s.boost||0)-g.y)*e;g.z=(g.z+dt*(.12+Math.min(40,Math.abs(s.speed||0))*.045))%400}
   const spd=s.speed||0,sp1=this.sp1=cl(spd/26,0,1.2),steer=s.steer||0,drift=s.drift||0,boost=s.boost||0,gr=s.grounded!==false,spin=s.spin||0,vy=s.vy||0,race=mood=='race',moving=cl(spd/6);
   const m0=this.model.meta;this.steer=steer;this.mood=mood;this.s=s;
   /* --- physics cues shared by body, driver and dangly bits --- */

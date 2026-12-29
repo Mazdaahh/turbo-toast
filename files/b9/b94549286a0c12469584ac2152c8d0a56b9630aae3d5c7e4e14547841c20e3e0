@@ -45283,7 +45283,7 @@ var BOARD = { accel: 1.03, top: 0.985, turn: 0.95, driftTurn: 1.075, driftTop: 1
 
 // src/race.js
 var TUNE = { top: 28.5, topStat: 0.55, accel: 19.8, accelStat: 2.1, turn: 1.13, turnStat: 0.045, driftTurn: 1.075, driftTop: 1.04, highSpeed: 0.31, driftBase: 0.94, driftSteer: 0.54, gravity: 24, offroad: 0.56, boostTop: 1.34, boostAccel: 52, charge: [0.55, 1.25, 2.15], turbo: [0.65, 1.15, 1.8], padTime: 0.95, radius: 1.15 };
-var ITEMS = ["rocket", "boost", "triple", "oil", "shield", "zap", "magnet", "jam", "popcorn", "ghost", "giant", "toast3", "decoy", "express", "spring", "flour", "whirl", "hammer"];
+var ITEMS = ["rocket", "boost", "triple", "oil", "shield", "zap", "magnet", "jam", "popcorn", "ghost", "giant", "toast3", "decoy", "express", "spring", "flour", "whirl", "hammer", "egg", "pan", "toaster"];
 var SPEEDS = [{ id: "simmer", name: "Simmer", k: 0.98 }, { id: "sizzle", name: "Sizzle", k: 1.15 }, { id: "scorch", name: "Scorch", k: 1.34 }];
 var FLY = 5.1;
 var ODDS = {
@@ -45304,8 +45304,14 @@ var ODDS = {
   spring: [2.5, 2, 1.5, 1, 1, 0],
   flour: [2.5, 2, 1.5, 1, 0, 0],
   whirl: [0, 1, 2, 2, 2, 1],
-  hammer: [0, 0, 0, 0, 1, 2.5]
+  hammer: [0, 0, 0, 0, 1, 2.5],
+  egg: [0, 1.5, 2, 2, 1.5, 0.5],
+  pan: [2.5, 2, 1.5, 1, 0.5, 0],
+  toaster: [0, 1.5, 2.5, 2, 1.5, 0.5]
 };
+var EGG = { hover: 1.15, yolk: 5 };
+var PAN = { time: 12, reach: 4 };
+var GUN = { speed: 80, assist: 3 };
 var SLIP = { fill: 0.4, pack: { far: 20, wide: 1.7, pull: 0.07, full: 1.2, time: 0.9, pow: 0.75 }, lead: { far: 55, wide: 2.8, pull: 0.14, full: 0.95, time: 1.25, pow: 1 } };
 var WHIRL = { ahead: 58, back: -24, life: 5, most: 3 };
 var HAMMER = { first: 14, rest: 26, over: 1.7, slam: 0.2, flat: 3 };
@@ -45639,7 +45645,7 @@ var Race = class {
       this.say("blocked", k, { kind });
       return false;
     }
-    k.spinT = kind == "zap" ? 0.75 : 1.15;
+    k.spinT = kind == "zap" ? 0.75 : kind == "shot" ? 0.6 : 1.15;
     k.spinDur = k.spinT;
     k.spin = 0;
     k.inv = k.spinT + 1.6;
@@ -45647,7 +45653,7 @@ var Race = class {
     k.charge = 0;
     k.level = 0;
     k.boost = 0;
-    k.v *= kind == "zap" ? 0.55 : 0.3;
+    k.v *= kind == "zap" ? 0.55 : kind == "shot" ? 0.6 : 0.3;
     if (kind == "rocket") k.vy = 5.5, k.grounded = false;
     this.say("hit", k, { kind, by });
     return true;
@@ -45852,6 +45858,8 @@ var Race = class {
     if (k.inv > 0) k.inv = Math.max(0, k.inv - dt);
     if (k.shield > 0) k.shield = Math.max(0, k.shield - dt);
     if (k.dust > 0) k.dust = Math.max(0, k.dust - dt);
+    if (k.yolk > 0) k.yolk = Math.max(0, k.yolk - dt * (k.drift ? 3 : 1));
+    if (k.pan > 0) k.pan = Math.max(0, k.pan - dt);
     if (k.flat > 0) k.flat = Math.max(0, k.flat - dt);
     if (k.zap > 0) k.zap = Math.max(0, k.zap - dt);
     if (k.magnet > 0) k.magnet = Math.max(0, k.magnet - dt);
@@ -46138,7 +46146,7 @@ var Race = class {
       if (k.roll <= 0 && this.net == "client" && !k.next) k.roll = 4e-3;
       else if (k.roll <= 0) {
         k.item = k.next;
-        k.count = k.item == "triple" ? 3 : 1;
+        k.count = k.item == "triple" || k.item == "toaster" ? 3 : 1;
         k.useAt = this.time + 0.8 + this.rnd() * 4;
         this.say("itemReady", k, k.item);
       }
@@ -46159,7 +46167,7 @@ var Race = class {
   }
   slip(k, dt) {
     let w2 = null;
-    if (k.v > 14 && !k.done && k.spinT <= 0) {
+    if (k.v > 14 && !(k.dust > 0) && !k.done && k.spinT <= 0) {
       for (const o of this.karts) if (o != k && !o.done && o.loc.road == k.loc.road && o.v > 13) {
         const d = o.prog - k.prog, q = o.place == 1 ? SLIP.lead : SLIP.pack;
         if (d > 2 && d < q.far && Math.abs(o.loc.lat - k.loc.lat) < q.wide && w2 != SLIP.lead) w2 = q;
@@ -46321,6 +46329,14 @@ var Race = class {
   mark(by) {
     return this.order.find((o) => o != by && !o.done) || null;
   }
+  // the drone goes for the racer just ahead; from first place it turns round for whoever is closest behind
+  eggFor(k) {
+    let b = this.ahead(k);
+    if (!b) {
+      for (const o of this.karts) if (o != k && !o.done && (!b || o.prog > b.prog)) b = o;
+    }
+    return b;
+  }
   ahead(k) {
     let b = null;
     for (const o of this.karts) if (o != k && o.prog > k.prog && !o.done && (!b || o.prog < b.prog)) b = o;
@@ -46413,6 +46429,22 @@ var Race = class {
       this.oils.push({ flour: true, x: a.p.x, y: a.p.y, z: a.p.z, s: L12.road ? -99 : this.track.wrap(s3), lat: clamp3(L12.lat * 0.7 + l3, -w2, w2), by: k, life: 14, age: 0, id: ++this.nid });
     }
     if (it8 == "whirl") this.movers.push({ hammer: false, by: k, target: back ? null : this.ahead(k), road: L12.road, s: Math.max(L12.road ? 0.1 : -9, L12.s + (back ? -4 : 4)), prog: k.prog + (back ? -4 : 4), lat: L12.lat, ph: back ? 1 : 0, t: 0, x: k.x, y: k.y, z: k.z, h: k.h, id: ++this.nid });
+    if (it8 == "egg") {
+      const g = this.eggFor(k);
+      if (g) this.movers.push({ hammer: false, egg: true, by: k, target: g, road: 0, s: L12.ms, prog: k.prog, lat: L12.lat, ph: 4, t: 0, x: k.x, y: k.y + 2.6, z: k.z, h: k.h, id: ++this.nid });
+    }
+    if (it8 == "pan") k.pan = PAN.time;
+    if (it8 == "toaster") {
+      const r2 = this.rgt(k), V60 = GUN.speed * Math.max(1, this.sk);
+      let vl = (-Math.sin(k.h) * r2.x - Math.cos(k.h) * r2.z) * V60, g = null;
+      for (const o of this.karts) {
+        const d = o.prog - k.prog;
+        if (o != k && !o.done && o.fall <= 0 && o.loc.road == L12.road && d > 2 && d < 60 && Math.abs(o.loc.lat - L12.lat) < 2 + d * 0.2 && (!g || o.prog < g.prog)) g = o;
+      }
+      vl = clamp3(vl, -14, 14);
+      if (g) vl += clamp3((g.loc.lat - L12.lat) / Math.max(0.05, (g.prog - k.prog) / Math.max(20, V60 - g.v)) - vl, -GUN.assist, GUN.assist);
+      this.slices.push({ shot: true, back: false, road: L12.road, s: Math.max(L12.road ? 0.1 : -9, L12.s + 2.6), prog: k.prog + 2.6, lat: L12.lat, vl, by: k, id: ++this.nid, life: 1.1, x: k.x, y: k.y, z: k.z, h: k.h, bounces: 0 });
+    }
     if (it8 == "hammer") {
       this.hamT = this.time + HAMMER.rest;
       this.movers.push({ hammer: true, by: k, target: this.mark(k), road: 0, s: L12.ms, prog: k.prog, lat: L12.lat, ph: 0, t: 0, x: k.x, y: k.y + 2.4, z: k.z, h: k.h, id: ++this.nid });
@@ -46425,6 +46457,49 @@ var Race = class {
     const tr = this.track;
     for (const m of this.movers) {
       m.t += dt;
+      if (m.egg) {
+        const g2 = m.target;
+        if (!g2 || g2.done || m.ph == 4 && m.t > 9) {
+          m.ph = 9;
+          continue;
+        }
+        const y2 = g2.y + 3.1 + Math.sin(m.t * 5) * 0.12;
+        if (m.ph == 4) {
+          const gap = g2.prog - m.prog, far = Math.abs(gap), near2 = clamp3(1 - (far - 4) / 22), ds = (g2.v + Math.sign(gap) * Math.max(26, far * 0.8)) * dt;
+          m.s = tr.wrap(m.s + ds);
+          m.prog += ds;
+          m.lat = lerp2(m.lat, g2.loc.lat, dt * 2);
+          const a = tr.at(m.s, m.lat, 3.6);
+          m.x = lerp2(a.p.x, g2.x, near2);
+          m.y = lerp2(a.p.y, y2, near2);
+          m.z = lerp2(a.p.z, g2.z, near2);
+          m.h = Math.atan2(-a.t.x, -a.t.z);
+          if (far < 4) {
+            m.ph = 5;
+            m.t = 0;
+            this.say("drone", g2);
+          }
+          continue;
+        }
+        m.x = g2.x;
+        m.y = y2;
+        m.z = g2.z;
+        m.h = g2.h;
+        m.prog = g2.prog;
+        m.s = g2.loc.ms;
+        if (g2.fall > 0) m.t = Math.min(m.t, 0.3);
+        if (m.t >= EGG.hover) {
+          m.ph = 9;
+          if (g2.shield > 0) {
+            g2.shield = 0;
+            this.say("blocked", g2, { kind: "egg" });
+          } else if (g2.ghost <= 0) {
+            g2.yolk = EGG.yolk;
+            this.say("yolk", g2, { by: m.by });
+          }
+        }
+        continue;
+      }
       if (!m.hammer) {
         if (m.t > WHIRL.life) {
           m.ph = 9;
@@ -46545,9 +46620,34 @@ var Race = class {
     k.vy = 0;
     this.say("hit", k, { kind: "hammer", by });
   }
+  // the pan: one swing at the first rival who comes close. No spin, just a shove sideways and a bit of speed gone
+  pans() {
+    for (const k of this.karts) {
+      if (!(k.pan > 0) || k.pan > PAN.time - 0.35 || k.done || k.spinT > 0 || k.fall > 0) continue;
+      let b = null, m = PAN.reach ** 2;
+      for (const o of this.karts) {
+        if (o == k || o.done || o.fall > 0 || o.spinT > 0 || o.inv > 0 || o.shield > 0 || o.giant > 0 || !this.solid(o) || Math.abs(o.y - k.y) > 2) continue;
+        const d = (o.x - k.x) ** 2 + (o.z - k.z) ** 2;
+        if (d < m) {
+          m = d;
+          b = o;
+        }
+      }
+      if (!b) continue;
+      k.pan = 0;
+      const r2 = this.rgt(b);
+      b.push = clamp3(b.push + ((b.x - k.x) * r2.x + (b.z - k.z) * r2.z >= 0 ? 7 : -7), -9, 9);
+      b.v *= 0.74;
+      b.slow = Math.max(b.slow, 0.5);
+      b.boost = 0;
+      b.draft = 0;
+      this.say("smack", b, { by: k });
+    }
+  }
   weapons(dt) {
     const tr = this.track;
     this.moving(dt);
+    this.pans();
     for (const r2 of this.rockets) {
       r2.life -= dt;
       const back = r2.target == r2.by;
@@ -46585,7 +46685,7 @@ var Race = class {
     }
     for (const p of this.slices) {
       p.life -= dt;
-      this.advance(p, 46 * this.sk * (p.back ? -0.7 : 1) * dt);
+      this.advance(p, (p.shot ? GUN.speed * Math.max(1, this.sk) : 46 * this.sk * (p.back ? -0.7 : 1)) * dt);
       const R12 = tr.road(p.road);
       p.lat += p.vl * dt;
       if (Math.abs(p.lat) > R12.WL(p.s) - 0.6) {
@@ -46599,10 +46699,10 @@ var Race = class {
       p.y = a.p.y;
       p.z = a.p.z;
       p.h = Math.atan2(-a.t.x, -a.t.z);
-      for (const k of this.karts) if (p.life > 0 && (k != p.by || p.life < 2.4) && k.ghost <= 0 && (k.x - p.x) ** 2 + (k.z - p.z) ** 2 < 4.4 && Math.abs(k.y - p.y) < 1.6) {
-        this.hit(k, "toast", p.by);
+      for (const k of this.karts) if (p.life > 0 && (k != p.by || !p.shot && p.life < 2.4) && k.ghost <= 0 && (k.x - p.x) ** 2 + (k.z - p.z) ** 2 < 4.4 && Math.abs(k.y - p.y) < 1.6) {
+        this.hit(k, p.shot ? "shot" : "toast", p.by);
         p.life = 0;
-        this.say("explode", k, { ...p, small: 2 });
+        this.say("explode", k, { ...p, small: p.shot ? 3 : 2 });
       }
     }
     for (const b of this.bombs) {
@@ -46721,7 +46821,7 @@ var Race = class {
         lat = A4 > lim ? B4 : B4 < -lim ? A4 : Math.abs(A4 - k.loc.lat) < Math.abs(B4 - k.loc.lat) ? A4 : B4;
       }
     }
-    if (k.jam > 0 || k.dust > 0.6) lat += Math.sin(this.time * 2.3 + k.wob) * 2.6;
+    if (k.jam > 0 || k.dust > 0.6 || k.yolk > 0.6) lat += Math.sin(this.time * 2.3 + k.wob) * 2.6;
     {
       const i0 = k.loc.i, i1 = RD.ix(i0 + Math.round(look2)), m = (q) => RD.drop(i0, q) || RD.drop(i1, q) ? 2.7 : 1.1;
       lat = clamp3(lat, -Wh + m(-1), Wh - m(1));
@@ -46764,7 +46864,7 @@ var Race = class {
       let b = 999;
       for (const o of this.karts) if (o != k && o.prog < k.prog) b = Math.min(b, k.prog - o.prog);
       const it8 = k.item, str = Math.abs(c2) < 0.015;
-      I6.item = it8 == "rocket" ? gap < 65 : it8 == "oil" ? b < 22 : it8 == "boost" || it8 == "triple" ? str && !k.off : it8 == "shield" ? b < 30 : it8 == "magnet" ? gap < 45 && str : it8 == "decoy" ? b < 30 : it8 == "toast3" ? gap < 45 || b < 8 : it8 == "popcorn" ? gap < 60 || b < 14 : it8 == "giant" ? gap < 40 : it8 == "jam" ? k.place > 1 : it8 == "spring" ? b < 26 && str : it8 == "flour" ? b < 34 : it8 == "whirl" ? gap < 110 || b < 30 : true;
+      I6.item = it8 == "rocket" ? gap < 65 : it8 == "oil" ? b < 22 : it8 == "boost" || it8 == "triple" ? str && !k.off : it8 == "shield" ? b < 30 : it8 == "magnet" ? gap < 45 && str : it8 == "decoy" ? b < 30 : it8 == "toast3" ? gap < 45 || b < 8 : it8 == "popcorn" ? gap < 60 || b < 14 : it8 == "giant" ? gap < 40 : it8 == "jam" ? k.place > 1 : it8 == "spring" ? b < 26 && str : it8 == "flour" ? b < 34 : it8 == "whirl" ? gap < 110 || b < 30 : it8 == "egg" ? gap < 140 || b < 60 : it8 == "pan" ? b < 25 || gap < 18 : it8 == "toaster" ? gap < 42 && !!this.ahead(k) && Math.abs(this.ahead(k).loc.lat - k.loc.lat) < 4.5 : true;
       I6.look = it8 == "popcorn" && gap > 60 || it8 == "whirl" && gap >= 110 || it8 == "toast3" && gap >= 45;
       if (this.time > k.useAt + 9) I6.item = true;
     }
@@ -50165,8 +50265,18 @@ void wrapPaint(inout vec3 col){vec3 p=floor(vBp.xyz*34.+.01)/34.,an=abs(vNo);flo
  else if(uPaint<8.5){float r=min(abs(rV(uv*4.2+2.)-.5),.7*abs(rV(uv*7.5+7.)-.48)),k=smoothstep(.085,.012,r),hot=.65+.35*sin(uT*2.2+p.z*3.+rV(uv*2.)*6.);col*=.7+.8*rH(floor(uv*17.));col=mix(col,vec3(.35,.03,.0),k);ttE+=mix(vec3(1.,.1,.0),vec3(1.,.62,.1),k*k*k)*k*1.35*hot;}
  else{float e=step(.86,abs(fract((uv.x+uv.y)*3.)-.5)*2.)+step(.86,abs(fract((uv.x-uv.y)*3.)-.5)*2.);col*=1.-.28*min(e,1.);vec2 s=floor(uv*20.);float h=rH(s),tw=pow(max(0.,sin(uT*1.7+h*60.)),24.);ttE+=vec3(1.,.5,.05)*.1+vec3(1.,.8,.4)*(step(.95,h)*tw*1.2+fr*fr*.2);}}
 `;
+var GALAXY_GLSL = `
+float gH(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float gN(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(gH(i),gH(i+vec3(1,0,0)),f.x),mix(gH(i+vec3(0,1,0)),gH(i+vec3(1,1,0)),f.x),f.y),mix(mix(gH(i+vec3(0,0,1)),gH(i+vec3(1,0,1)),f.x),mix(gH(i+vec3(0,1,1)),gH(i+vec3(1,1,1)),f.x),f.y),f.z);}
+vec3 gStars(vec3 p,float s,float th,float px){vec3 q=p*s,c=floor(q);float h=gH(c+7.);if(h<th)return vec3(0.);vec3 o=.5+.28*(vec3(gH(c+1.3),gH(c+2.7),gH(c+5.1))*2.-1.);float d=length(q-c-o)/s,k=fract(h*91.7),r=max(.0045+.008*k*k,px*.75),tw=.65+.35*sin(uT*(1.5+k*4.)+h*80.);return mix(vec3(.62,.78,1.),vec3(1.,.82,.6),step(.7,fract(h*37.)))*(smoothstep(r,r*.25,d)*1.5+smoothstep(r*5.,0.,d)*.16*k)*tw;}
+vec3 galaxy(vec3 p,vec3 ray,float lum,float px){float a=uT*.16;mat2 m=mat2(cos(a),-sin(a),sin(a),cos(a));vec3 c=vec3(0.),q=p+ray*.22;q.xz=m*q.xz;q.z-=uGal.z*.35;
+ float w=gN(q*2.6+vec3(0.,uT*.16,0.)),n1=gN(q*4.6+w*2.6)*.55+gN(q*10.5+w*4.)*.3+gN(q*23.)*.15,n2=gN(q*3.4+vec3(9.,3.,uT*.2))*.6+gN(q*9.1+4.)*.4;
+ float A=smoothstep(.5,.78,n1),B=smoothstep(.54,.8,n2);c+=vec3(.2,.01,.55)*A*A+vec3(.0,.1,.55)*B*B*.9+vec3(.95,.03,.32)*A*B*1.3+vec3(1.,.55,.25)*pow(A,6.)*.9;c*=.5+.35*lum+uGal.y*1.1;c/=1.+.7*max(c.r,max(c.g,c.b));
+ for(int i=0;i<3;i++){float z=.05+.17*float(i);vec3 u=p+ray*z;u.xz=m*u.xz;u.z-=uGal.z*(.5+.35*float(i));c+=gStars(u,6.5+4.5*float(i),.42,px)*(1.5-.35*float(i))*(1.+.6*uGal.y);}
+ return c;}
+`;
 function racerMaterial(atlas2, same) {
-  const u = same || { uAtlas: { value: atlas2 }, uFace: { value: new three_module_exports.Vector2() }, uBrake: { value: 1 }, uPulse: { value: 1 }, uFlash: { value: new three_module_exports.Vector4() }, uRim: { value: 0.22 }, uDirt: { value: new three_module_exports.Vector4(0.3, 0.2, 0.1, 0) }, uWear: { value: 0.12 }, uDent: { value: 0 }, uPrism: { value: new three_module_exports.Vector2() }, uPaint: { value: 0 }, uMid: { value: new three_module_exports.Vector2(0.5, -1.4) }, uT: { value: 0 } };
+  const u = same || { uAtlas: { value: atlas2 }, uFace: { value: new three_module_exports.Vector2() }, uBrake: { value: 1 }, uPulse: { value: 1 }, uFlash: { value: new three_module_exports.Vector4() }, uRim: { value: 0.22 }, uDirt: { value: new three_module_exports.Vector4(0.3, 0.2, 0.1, 0) }, uWear: { value: 0.12 }, uDent: { value: 0 }, uPrism: { value: new three_module_exports.Vector2() }, uGal: { value: new three_module_exports.Vector3() }, uPaint: { value: 0 }, uMid: { value: new three_module_exports.Vector2(0.5, -1.4) }, uT: { value: 0 } };
   const m = new three_module_exports.MeshStandardMaterial({ color: "#fff", vertexColors: true, roughness: 1, metalness: 0 });
   m.userData.u = u;
   m.defines = { ...m.defines, TT_SSS: "0.9", TT_MASK: "(smoothstep(.35,.6,vMat.x)*(1.-vMat.y))" };
@@ -50183,13 +50293,13 @@ vRm=normalMatrix;
 vMat=aMat;vRect=aRect;vDec=aUv;vBp=vec4(position,aKart);vDn=0.;
 if(aKart>.5&&aMat.x<.5&&aMat.y<.3&&aMat.z<.01){vec3 c=floor(position*3.7+.5);float n=fract(sin(dot(c,vec3(12.98,78.23,37.72)))*4375.5);vDn=uDent*smoothstep(.42,.9,n);transformed-=normalize(position-vec3(0.,.42,position.z*.7))*vDn*.075;}`);
     s3.fragmentShader = s3.fragmentShader.replace("#include <common>", `#include <common>
-uniform sampler2D uAtlas;uniform vec2 uPrism;uniform float uT,uPaint;uniform vec2 uMid;vec3 ttE=vec3(0.);float ttP=0.;
+uniform sampler2D uAtlas;uniform vec2 uPrism;uniform vec3 uGal;uniform float uT,uPaint;uniform vec2 uMid;vec3 ttE=vec3(0.);float ttP=0.;
 #define GLASS (vBp.w>.5?uPrism.y:uPrism.x)
 uniform vec2 uFace;uniform float uBrake,uPulse,uRim;uniform vec4 uFlash;varying vec4 vMat,vRect;varying vec2 vDec;uniform vec4 uDirt;uniform float uWear;varying vec4 vBp;varying float vDn;varying vec3 vNo;varying mat3 vRm;float ttDt=0.,ttDa=0.;
 float pRoom(vec3 d){float a=atan(d.z,d.x);return .05+.22*smoothstep(-.2,.9,d.y)+.95*smoothstep(.80,.90,dot(d,vec3(.48,.76,.44)))+.7*smoothstep(.84,.92,dot(d,vec3(-.74,.3,-.6)))+.4*smoothstep(.16,.02,abs(d.y-.08))*(.5+.5*sin(a*3.));}
 float pThru(vec3 v,vec3 n,float ior){vec3 r=refract(v,n,1./ior);float a=floor(atan(r.z,r.x)/1.0472+.5)*1.0472;vec3 b=-normalize(vec3(cos(a),r.y>-.1?.95:-.62,sin(a)));return pRoom(reflect(r,b));}
 float rH(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float rV(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(rH(i),rH(i+vec2(1,0)),f.x),mix(rH(i+vec2(0,1)),rH(i+vec2(1,1)),f.x),f.y);}`).replace("void main() {", WRAP_GLSL + "void main() {").replace("#include <color_fragment>", `#include <color_fragment>
+float rV(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(rH(i),rH(i+vec2(1,0)),f.x),mix(rH(i+vec2(0,1)),rH(i+vec2(1,1)),f.x),f.y);}`).replace("void main() {", GALAXY_GLSL + WRAP_GLSL + "void main() {").replace("#include <color_fragment>", `#include <color_fragment>
 if(uPaint>.5&&vBp.w>1.5)wrapPaint(diffuseColor.rgb);
 {vec2 q=vRect.xy+(abs(vMat.w-1.)<.1?uFace:vec2(0.))+clamp(vDec,.002,.998)*vRect.zw;vec4 k=textureGrad(uAtlas,q,dFdx(vDec)*vRect.zw,dFdy(vDec)*vRect.zw);
 if(vRect.z>0.&&vDec.x>0.&&vDec.x<1.&&vDec.y>0.&&vDec.y<1.){diffuseColor.rgb=k.rgb+diffuseColor.rgb*(1.-k.a);ttDa=k.a;}
@@ -50207,18 +50317,38 @@ if(vMat.z<.01&&GLASS<.5){vec3 b=floor(vBp.xyz*34.+.01)/34.;vec2 s1=vec2(b.z*1.+b
  vec3 nf=normalize((dot(rq,rq)>0.?normalize(rq):normalize(vNo))+sg.x*vec3(.17,.13,.05)+sg.y*vec3(-.13,.11,.15)+sg.z*vec3(.05,-.15,.17)),fv=normalize(vRm*nf);
  float near=smoothstep(30.,8.,length(vViewPosition)),ln=max(1.-smoothstep(.35,1.1,d1),.6*(1.-smoothstep(.3,.95,d2)))*near;
  vec3 v=inverseTransformDirection(-normalize(vViewPosition),viewMatrix),n=inverseTransformDirection(fv,viewMatrix);float cs=clamp(dot(normalize(vViewPosition),normal),0.,1.),c=clamp(-dot(v,n),0.,1.),f=.05+.95*pow(1.-min(c,cs+.15),4.);
+ if(GLASS>1.5){ // Black Diamond: obsidian. Dark glass first, sharp reflections second, and only a breath of galaxy and rainbow inside
+  // eyes glow a cold white, badges and numbers are pale metal on black
+  bool eye=abs(vMat.w-1.)<.1;vec3 dc=diffuseColor.rgb;float dl=dot(dc,vec3(.3,.55,.15)),ds=max(dc.r,max(dc.g,dc.b))-min(dc.r,min(dc.g,dc.b));
+  vec3 vo=normalize(-normalize(vViewPosition)*vRm),ray=refract(vo,nf,1./1.5);float px=length(vViewPosition)*.0011,fh=gH(rq*3.+sg*1.7+11.);
+  float fr=pow(1.-min(c,cs+.12),3.),sh=pRoom(reflect(v,n)),wh=smoothstep(.8,1.05,sh),rm=smoothstep(.5,.0,cs);
+  // the rainbow of this skin only knows the colours of a galaxy: violet, deep blue, teal, and now and then pink
+  float ft=dot(n,vec3(.8,.6,.5))*.55+cs*.5+dot(vBp.xyz,vec3(.3,.45,.28))+uT*.07+uGal.x*.3,f1=.5+.5*cos(6.2832*ft),f2=pow(.5+.5*cos(6.2832*(ft*.61+.3)),5.);vec3 film=mix(vec3(.3,.05,.95),vec3(.03,.55,.95),f1)+vec3(.95,.1,.5)*f2*.7;
+  if(ttDa>.5&&vMat.z<.01){if(eye){float dk=smoothstep(.10,.05,dl)*step(ds,.12),red=step(.16,ds)*step(dc.g,.12);keep*=max(dk,max(step(.55,dl)*step(ds,.2),red*.0));diffuseColor.rgb=vec3(0.);ttE+=(mix(vec3(.62,.8,1.),film,.2)*dk*.95+vec3(.02)*step(.55,dl)*step(ds,.2))*keep;}else{float br=smoothstep(.12,.4,dl);diffuseColor.rgb=mix(vec3(.008),vec3(.16,.17,.2),br);ttE+=mix(vec3(.3,.33,.4),film,.35)*.22*br;}}
+  // light that went in and came back out, split into colours: only where a facet catches it
+  float i1=pThru(v,n,1.3),i2=pThru(v,n,1.6);vec3 in6=film*(i1*.6+i2*.6);in6/=1.+max(in6.r,max(in6.g,in6.b));
+  vec3 gal=galaxy(vBp.xyz,ray,.35,px),g=vec3(.004,.004,.008);
+  g+=gal*(.13+.24*fh)*(1.-fr*.6)*(1.+uGal.y*1.1)+in6*in6*(.02+.13*fh*fh)*(1.+uGal.x*3.);
+  g+=film*(fr*.09+rm*.09+wh*.04)*(1.+uGal.x*1.3)+vec3(.4,.48,.8)*sh*(.006+fr*.1)+vec3(.92,.95,1.)*wh*step(.5,fh)*.42;
+  // the cuts light up one after another, and every few seconds a wave of light runs from nose to tail
+  float tw=pow(.5+.5*sin(uT*(1.1+fh*1.3)+fh*47.),14.),wv=pow(max(0.,sin(vBp.z*1.5+dot(sg,vec3(.16,.11,.2))+fh*.5-uT*1.9)),20.);
+  g+=film*(tw*(.1+.3*fr)+wv*wv*.3)*(1.+uGal.x*.8)+vec3(.7,.8,1.)*wv*.1*step(.6,fh);
+  g+=mix(vec3(.6,.7,.9),film,.6)*ln*(.035+.1*uGal.x); // the cut edges only catch a little light
+  float al=clamp(.9+.04*fh+fr*.1+wh*.1,0.,.985);
+  totalEmissiveRadiance+=g*(1.-keep);diffuseColor=vec4(diffuseColor.rgb*keep,mix(al,1.,keep));roughnessFactor=mix(.08,roughnessFactor,keep);metalnessFactor*=keep;
+ }else{
  vec3 in6=vec3(0.);for(int i=0;i<6;i++){float k=float(i)/5.;in6+=pThru(v,n,1.2+.5*k)*max(vec3(0.),cos(6.2832*(k*.83-vec3(0.,.33,.67)))*1.15+.1);}
  in6*=.66;in6=max(vec3(0.),mix(vec3(dot(in6,vec3(.33))),in6,2.2));float shine=pRoom(reflect(v,n));
  vec3 film=.5+.5*cos(6.2832*(dot(n,vec3(.9,.7,.4))*1.05+c*1.2+dot(vBp.xyz,vec3(.18,.3,.16))+uT*.04+vec3(0.,.33,.67)));film*=film;
  vec3 g=in6*.6+film*(.30+.6*(1.-c));g=max(vec3(0.),mix(vec3(dot(g,vec3(.33))),g,1.75));g/=max(1.,max(g.r,max(g.g,g.b))/.72);
  float rimG=smoothstep(.45,.05,cs),wh=smoothstep(.8,1.15,shine);g+=vec3(1.)*(shine*f*.5+wh*.6)+mix(vec3(1.),film,.3)*(rimG*.28+ln*.34);
  float al=clamp(.24+f*.3+rimG*.3+ln*.3+wh*.45+max(g.r,max(g.g,g.b))*.24,0.,.95);
- totalEmissiveRadiance+=g*.92*(1.-keep);diffuseColor=vec4(diffuseColor.rgb*keep,mix(al,1.,keep));roughnessFactor=mix(.12,roughnessFactor,keep);metalnessFactor*=keep;}
-totalEmissiveRadiance+=ttE*(1.-ttDa)*(1.-ttDt);
+ totalEmissiveRadiance+=g*.92*(1.-keep);diffuseColor=vec4(diffuseColor.rgb*keep,mix(al,1.,keep));roughnessFactor=mix(.12,roughnessFactor,keep);metalnessFactor*=keep;}}
+totalEmissiveRadiance+=ttE*(GLASS>1.5?1.:(1.-ttDa)*(1.-ttDt));
 {float e=vMat.z;if(abs(vMat.w-2.)<.1)e*=uBrake;else if(abs(vMat.w-3.)<.1)e*=uPulse;totalEmissiveRadiance+=diffuseColor.rgb*e;
 float rim=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);totalEmissiveRadiance+=diffuseColor.rgb*rim*uRim+uFlash.rgb*uFlash.a*(.25+rim);}`);
   };
-  m.customProgramCacheKey = () => "racer7";
+  m.customProgramCacheKey = () => "racer8";
   return m;
 }
 
@@ -121788,7 +121918,7 @@ var candy_default2 = film2({
 var X40 = 4.68;
 var Z21 = [5.2, 6.1, 7];
 var K3 = [4.3, 2.6, 1.6, 1];
-var GUN = [0, 13.4, 2];
+var GUN2 = [0, 13.4, 2];
 var kx = (k) => Math.min(k, 2.3);
 var kz = (k) => Math.min(k, 2.6);
 var size = (T, z3) => {
@@ -121846,19 +121976,19 @@ var garden_default3 = film2({
     bursts(S45, (n4) => [...Z21.flatMap((t, j) => [...Array(n4)].map((_, i) => ({ t: t + 0.1 + i * 0.02, p: [(n4 == 1 ? 0 : (i % 2 ? 1 : -1) * X40) * kx(K3[j]), 1.5 * K3[j], (n4 == 1 ? 8 : 7 + 3.9 * i) * kz(K3[j])], n: 9, w: 3 * K3[j], h: 2, c: ["#8aff5a", "#e8ff9a", "#ffffff"], v: 4, up: 4, g: 2, size: 0.24, life: 0.8, lum: 1.7 })))], { lit: false, max: 230 });
     bursts(S45, (n4) => [...Array(10)].map((_, i) => ({ t: 0.3 + i * 0.33, p: [0, 0.1, 30 - i * 1.5], n: 9, w: 30, d: 44, c: ["#6ac84a", "#9ae05a", "#f8f8e8"], v: 3, up: 6, size: 0.32, life: 0.9 })), { geo: box(1, 0.1, 0.6), max: 90 });
     return S45.run((T) => {
-      const a = ease5(cut2(T, 3.6, 4.6)) * (1 - ease5(cut2(T, 7.7, 8.6))), y = GUN[1] + (1 - a) * 20;
+      const a = ease5(cut2(T, 3.6, 4.6)) * (1 - ease5(cut2(T, 7.7, 8.6))), y = GUN2[1] + (1 - a) * 20;
       let j = -1;
       Z21.forEach((t, i) => {
         if (T >= t - 0.03) j = i;
       });
       const w2 = j < 0 ? 9 : T - Z21[j], rc = w2 < 0.3 ? 1 - w2 / 0.3 : 0, ch = T > 4.6 && T < Z21[0] ? cut2(T, 4.6, Z21[0]) : 0;
       gun.visible = arm3.visible = a > 0.01;
-      gun.position.set(Math.sin(T * 37) * 0.05 * ch, y + rc * 0.5, GUN[2] - rc * 1.2);
+      gun.position.set(Math.sin(T * 37) * 0.05 * ch, y + rc * 0.5, GUN2[2] - rc * 1.2);
       gun.rotation.set(-0.42 + rc * 0.12, 0, 0);
       gun.rotation.order = "YXZ";
       gun.rotation.x = 0.42 - rc * 0.12;
       gun.scale.setScalar(1.25);
-      arm3.position.set(0, y, GUN[2]);
+      arm3.position.set(0, y, GUN2[2]);
       const tip = [0, gun.position.y - Math.sin(0.42) * 4.6, gun.position.z + Math.cos(0.42) * 4.6];
       spot4.position.set(...tip);
       spot4.scale.setScalar(0.6 + ch * 1.2 + rc * 1.6);
@@ -125837,12 +125967,12 @@ var vehicle7 = {
   exh: [0.42, 0.5, 1.5],
   engine: { f: 34, a: 0.01 },
   vehicle(b, o) {
-    const P10 = { ...KPAL, ...o.tint }, { EGG, SPOT, BONE, LEAF: LEAF2, RIM: RIM6, CUP, TYRE, WOOD: WOOD6, YOLK } = P10, bm = P10.metal ? M2.chrome(BONE, { r: 0.3, m: 0.65 }) : M2.soft(BONE, { k: 0.9 });
+    const P10 = { ...KPAL, ...o.tint }, { EGG: EGG2, SPOT, BONE, LEAF: LEAF2, RIM: RIM6, CUP, TYRE, WOOD: WOOD6, YOLK } = P10, bm = P10.metal ? M2.chrome(BONE, { r: 0.3, m: 0.65 }) : M2.soft(BONE, { k: 0.9 });
     const sp = b.decal(48, 28, (g) => {
       for (const [x, y, r3] of [[6, 8, 3.4], [14, 18, 2.4], [21, 6, 2], [28, 14, 4], [38, 8, 2.6], [42, 20, 3.2], [8, 23, 1.6], [33, 23, 1.8], [19, 24, 1.4], [46, 4, 1.4]]) oval(g, SPOT, x, y, r3, r3 * 1.15);
     }), paw = b.decal(24, 24, (g) => {
       oval(g, RIM6, 12, 12, 12);
-      oval(g, EGG, 12, 12, 9);
+      oval(g, EGG2, 12, 12, 9);
       oval(g, RIM6, 12, 15, 4, 3.4);
       for (const [x, y] of [[6.5, 10], [12, 7], [17.5, 10]]) oval(g, RIM6, x, y, 1.8, 2.6);
     }), no = b.decal(28, 28, (g) => {
@@ -125852,11 +125982,11 @@ var vehicle7 = {
     b.part(blob(0.56, 0.36, 1.36, 18, 12, (v, d) => {
       v.x *= d.z < 0 ? 1 - 0.22 * d.z * d.z : 1;
       v.y = Math.min(v.y, 0.235);
-    }), P10.metal ? M2.chrome(EGG, { r: 0.35, m: 0.4, k: 0.9, d: [{ r: sp, side: "x+", c: [0, -0.02, 0.1], s: [1.5, 0.56] }, { r: sp, side: "x-", c: [0, -0.02, 0.1], s: [1.5, 0.56] }] }) : M2.gloss(EGG, { r: 0.42, m: 0, k: 0.9, ao: 0.25, d: [{ r: no, side: "y-front", c: [0, 0, -0.93], s: [0.4, 0.4] }, { r: sp, side: "x+", c: [0, -0.02, 0.1], s: [1.5, 0.56] }, { r: sp, side: "x-", c: [0, -0.02, 0.1], s: [1.5, 0.56] }] }), "chassis", [0, 0.5, -0.04]);
+    }), P10.metal ? M2.chrome(EGG2, { r: 0.35, m: 0.4, k: 0.9, d: [{ r: sp, side: "x+", c: [0, -0.02, 0.1], s: [1.5, 0.56] }, { r: sp, side: "x-", c: [0, -0.02, 0.1], s: [1.5, 0.56] }] }) : M2.gloss(EGG2, { r: 0.42, m: 0, k: 0.9, ao: 0.25, d: [{ r: no, side: "y-front", c: [0, 0, -0.93], s: [0.4, 0.4] }, { r: sp, side: "x+", c: [0, -0.02, 0.1], s: [1.5, 0.56] }, { r: sp, side: "x-", c: [0, -0.02, 0.1], s: [1.5, 0.56] }] }), "chassis", [0, 0.5, -0.04]);
     b.part(cyl2(1, 1, 0.03, 16), M2.dark("#3a2418", { ao: 0, r: 0.9 }), "chassis", [0, 0.725, 0.16], null, [0.4, 1, 0.56]);
     for (let i = 0; i < 22; i++) {
       const a = i / 22 * 6.283, h = [0.2, 0.1, 0.25, 0.13][i % 4] * (Math.cos(a) < -0.8 ? 0.55 : 1) * (Math.cos(a) > 0.75 ? 0.5 : 1);
-      b.part(ext([[-0.09, -0.05], [0.09, -0.05], [0.025 * (i % 2 ? 1 : -1), h]], 0.035), M2.gloss(EGG, { r: 0.42, m: 0, k: 0, ao: 0, c: (x, y, z3) => EGG }), "chassis", [Math.sin(a) * 0.43, 0.72, 0.16 + Math.cos(a) * 0.6], [0, a, 0]);
+      b.part(ext([[-0.09, -0.05], [0.09, -0.05], [0.025 * (i % 2 ? 1 : -1), h]], 0.035), M2.gloss(EGG2, { r: 0.42, m: 0, k: 0, ao: 0, c: (x, y, z3) => EGG2 }), "chassis", [Math.sin(a) * 0.43, 0.72, 0.16 + Math.cos(a) * 0.6], [0, a, 0]);
     }
     const [f, , r2] = b.meta.wheels;
     bone3(b, [-0.6, f.r, f.z], [0.6, f.r, f.z], 0.055, bm, "chassis", 0);
@@ -129354,7 +129484,7 @@ var vehicle15 = {
   exh: [0.5, 0.45, 1.5],
   engine: { f: 30, a: 0.01 },
   vehicle(b, o) {
-    const P10 = { ...KPAL9, ...o.tint }, { ENA, ENA2, SPECK, TRIM, IRON, SOUP, FOAM, ICE: ICE3, STEEL: STEEL4, KNOB, TOWEL, TOWEL2, GLASS: GLASS3, TYRE, RIM: RIM6, PIPE: PIPE3 } = P10, gl = P10.glow || 0, ST4 = M25.chrome(STEEL4, { ao: 0, m: 0.6 }), ice2 = (q) => M25.gloss(ICE3, { r: 0.08, m: 0, ao: 0, k: 0.4, e: 0.12 + gl, ...q }), EN = (c2, q) => M25.gloss(c2, { r: 0.22, m: P10.metal ? 0.4 : 0, k: 0.6, ao: 0.2, ...q });
+    const P10 = { ...KPAL9, ...o.tint }, { ENA, ENA2, SPECK, TRIM, IRON, SOUP, FOAM, ICE: ICE3, STEEL: STEEL4, KNOB, TOWEL, TOWEL2, GLASS: GLASS4, TYRE, RIM: RIM6, PIPE: PIPE3 } = P10, gl = P10.glow || 0, ST4 = M25.chrome(STEEL4, { ao: 0, m: 0.6 }), ice2 = (q) => M25.gloss(ICE3, { r: 0.08, m: 0, ao: 0, k: 0.4, e: 0.12 + gl, ...q }), EN = (c2, q) => M25.gloss(c2, { r: 0.22, m: P10.metal ? 0.4 : 0, k: 0.6, ao: 0.2, ...q });
     const sp = (g, w2, h, n4) => {
       for (let i = 0; i < n4; i++) px2(g, SPECK, rnd(i + 2) * w2, rnd(i + 60) * h, 1 + (i % 4 == 0), 1);
     }, side4 = b.decal(110, 32, (g) => {
@@ -129370,7 +129500,7 @@ var vehicle15 = {
       px2(g, ENA2, 70, 19, 4, 2);
       num(g, "40", 77, 16, 1, ENA2);
       oval(g, "#1a2444", 30, 20, 11, 6);
-      oval(g, GLASS3, 30, 20, 9.5, 4.6);
+      oval(g, GLASS4, 30, 20, 9.5, 4.6);
       line(g, FOAM, 25, 21, 30, 17, 1);
     }), back = b.decal(100, 38, (g) => {
       px2(g, ENA, 0, 0, 100, 38);
@@ -129380,7 +129510,7 @@ var vehicle15 = {
       px2(g, TRIM, 23, 13, 54, 23);
       px2(g, ENA, 25, 15, 50, 19);
       px2(g, "#101a3c", 30, 18, 40, 14);
-      px2(g, GLASS3, 31, 19, 38, 12);
+      px2(g, GLASS4, 31, 19, 38, 12);
       for (let i = 0; i < 3; i++) px2(g, "#101a3c", 31, 22 + i * 3, 38, 1);
       line(g, FOAM, 35, 29, 43, 20, 2);
       line(g, FOAM, 41, 29, 49, 20, 1);
@@ -131088,9 +131218,11 @@ var RACERS = [...INFO, ...EXTRA.filter((m) => m?.info && m?.driver && m?.vehicle
 var DRIVERS = Object.fromEntries(MODS.map((m) => [m.driver.id, m.driver]));
 var CLASSIC = { id: "classic", name: "Classic", rarity: 0 };
 var PRISM = { id: "prism", name: "Prismatic", rarity: 5, secret: true, colors: ["#ff5ad0", "#5affd0", "#ffe14a"] };
+var VOID = { id: "void", name: "Black Diamond", rarity: 5, hidden: true, colors: ["#0b0a14", "#3a1a7a", "#8fd8ff"] };
+var GLASS3 = { prism: 1, void: 2 };
 var SKINS = Object.fromEntries(MODS.map((m) => {
   const l3 = m.skins || SKIN_LIST[m.driver.id] || [];
-  return [m.driver.id, [...l3.some((s3) => s3.id == "classic") ? l3 : [CLASSIC, ...l3], PRISM]];
+  return [m.driver.id, [...l3.some((s3) => s3.id == "classic") ? l3 : [CLASSIC, ...l3], PRISM, VOID]];
 }));
 var VDEF = [...MODS.map((m) => {
   const r2 = RACERS.find((r3) => r3.id == m.driver.id);
@@ -131106,11 +131238,11 @@ var VEHICLES = VDEF.map(({ id, name, kind, owner, rarity, blurb, stats }) => ({ 
 var vdef = (id) => VDEF.find((v) => v.id == id);
 var paintsOf = (vid) => {
   const v = vdef(vid);
-  return v ? [...(v.owner ? SKINS[v.owner] : [CLASSIC, PRISM]).map((s3) => ({ id: s3.id, name: s3.id == "classic" ? "Factory" : s3.name, rarity: s3.rarity, secret: s3.secret, tint: s3.tint, colors: s3.colors, skin: v.owner && s3.id != "classic" && !s3.secret ? v.owner + ":" + s3.id : null })), ...WRAPS] : [];
+  return v ? [...(v.owner ? SKINS[v.owner] : [CLASSIC, PRISM, VOID]).map((s3) => ({ id: s3.id, name: s3.id == "classic" ? "Factory" : s3.name, rarity: s3.rarity, secret: s3.secret, hidden: s3.hidden, tint: s3.tint, colors: s3.colors, skin: v.owner && s3.id != "classic" && !s3.secret && !s3.hidden ? v.owner + ":" + s3.id : null })), ...WRAPS] : [];
 };
 var paintId = (racer, skin, vid, paint7) => {
   const v = vdef(vid);
-  return paint7 && paintsOf(vid).some((p) => p.id == paint7) ? paint7 : skin == "prism" ? "prism" : v?.owner && v.owner == racer && SKINS[racer].some((s3) => s3.id == skin) ? skin : "classic";
+  return paint7 && paintsOf(vid).some((p) => p.id == paint7) ? paint7 : GLASS3[skin] ? skin : v?.owner && v.owner == racer && SKINS[racer].some((s3) => s3.id == skin) ? skin : "classic";
 };
 
 // src/gliders.js
@@ -131183,7 +131315,7 @@ function readInputs(b) {
   for (let i = 0; i < n4; i++) list.push([Math.max(-127, d.getInt8(6 + i * 4)), b[7 + i * 4], b[8 + i * 4], b[9 + i * 4] & 63]);
   return { tick: d.getUint32(1, true), list };
 }
-var TIMERS = ["boost", "spinT", "spinDur", "inv", "shield", "zap", "magnet", "stall", "cool", "ghost", "giant", "express", "jam", "slow", "slip", "roll", "draft", "air", "stuck", "wrong", "charge", "fall", "wind", "dust", "flat"];
+var TIMERS = ["boost", "spinT", "spinDur", "inv", "shield", "zap", "magnet", "stall", "cool", "ghost", "giant", "express", "jam", "slow", "slip", "roll", "draft", "air", "stuck", "wrong", "charge", "fall", "wind", "dust", "flat", "yolk", "pan"];
 var AT2 = ["hazT", "wallT", "padT", "bumpT"];
 var FLAGS = ["grounded", "off", "trick", "jumped", "hop", "wantDrift", "pressed", "itemHeld", "done", "ai", "human", "resetHeld", "glide"];
 var F32 = ["x", "y", "z", "h", "v", "vy", "push", "prog", "lapStart", "safeS"];
@@ -131308,7 +131440,7 @@ function encode(race, tick) {
     w2.f32(r2.lat);
     w2.f32(r2.vl);
     w2.u16(r2.life * 4e3);
-    w2.i8(r2.bounces + (r2.back ? 64 : 0));
+    w2.u8(Math.max(0, r2.bounces) & 15 | (r2.shot ? 32 : 0) | (r2.back ? 64 : 0));
   }
   w2.u8(race.bombs.length);
   for (const r2 of race.bombs) {
@@ -131344,11 +131476,12 @@ var stamp = (b, early) => {
   new DataView(c2.buffer).setInt8(5, clamp5(Math.round(early), -127, 127));
   return c2;
 };
-var SURE = /* @__PURE__ */ new Set(["use", "hit", "blocked", "explode", "pop", "steal", "finish", "lap", "stage", "itemReady", "overtake", "enter", "hover", "slam", "poof", "boing"]);
+var SURE = /* @__PURE__ */ new Set(["use", "hit", "blocked", "explode", "pop", "steal", "finish", "lap", "stage", "itemReady", "overtake", "enter", "hover", "slam", "poof", "boing", "yolk", "smack"]);
 var packEvent = (n4, k, x) => {
   let a = null;
   if (n4 === "use" || n4 === "itemReady" || n4 === "stage" || n4 === "trick") a = x;
   else if (n4 === "hit") a = { kind: x.kind, by: x.by ? x.by.i : null };
+  else if (n4 === "smack" || n4 === "yolk") a = { by: x.by ? x.by.i : null };
   else if (n4 === "blocked") a = { kind: x.kind };
   else if (n4 === "explode" || n4 === "pop") a = { x: +x.x.toFixed(2), y: +x.y.toFixed(2), z: +x.z.toFixed(2), small: x.small || false };
   else if (n4 === "steal") a = x.i;
@@ -131359,7 +131492,7 @@ var packEvent = (n4, k, x) => {
 };
 
 // netcode/server.mjs
-var VERSION = "0.17";
+var VERSION = "0.18";
 var SEATS = 8;
 var PEOPLE = 6;
 var CODE = 5;

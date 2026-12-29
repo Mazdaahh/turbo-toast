@@ -18,7 +18,7 @@ export function inputPacket(tick, get) { const n = IN_MAX, b = new Uint8Array(6 
 export function readInputs(b) { if (b.length < 10 || b[0] !== 1) return null; const d = new DataView(b.buffer, b.byteOffset, b.length), n = b[5]; if (!n || n > IN_MAX || b.length !== 6 + n * 4) return null; const list = []; for (let i = 0; i < n; i++) list.push([Math.max(-127, d.getInt8(6 + i * 4)), b[7 + i * 4], b[8 + i * 4], b[9 + i * 4] & 63]); return { tick: d.getUint32(1, true), list } }
 
 // ---------- snapshots
-const TIMERS = ['boost', 'spinT', 'spinDur', 'inv', 'shield', 'zap', 'magnet', 'stall', 'cool', 'ghost', 'giant', 'express', 'jam', 'slow', 'slip', 'roll', 'draft', 'air', 'stuck', 'wrong', 'charge', 'fall', 'wind', 'dust', 'flat'], AT = ['hazT', 'wallT', 'padT', 'bumpT'];
+const TIMERS = ['boost', 'spinT', 'spinDur', 'inv', 'shield', 'zap', 'magnet', 'stall', 'cool', 'ghost', 'giant', 'express', 'jam', 'slow', 'slip', 'roll', 'draft', 'air', 'stuck', 'wrong', 'charge', 'fall', 'wind', 'dust', 'flat', 'yolk', 'pan'], AT = ['hazT', 'wallT', 'padT', 'bumpT'];
 const FLAGS = ['grounded', 'off', 'trick', 'jumped', 'hop', 'wantDrift', 'pressed', 'itemHeld', 'done', 'ai', 'human', 'resetHeld', 'glide'], F32 = ['x', 'y', 'z', 'h', 'v', 'vy', 'push', 'prog', 'lapStart', 'safeS'], I16 = ['steer', 'slide', 'dr', 'yaw'];
 const item = i => i ? ITEMS.indexOf(i) : 255, unitem = n => ITEMS[n] || null;
 class W { constructor(n = 6000) { this.b = new Uint8Array(n); this.d = new DataView(this.b.buffer); this.p = 0 } u8(v) { this.b[this.p++] = v } i8(v) { this.d.setInt8(this.p++, clamp(v, -127, 127)) } u16(v) { this.d.setUint16(this.p, clamp(Math.round(v), 0, 65535), true); this.p += 2 } i16(v) { this.d.setInt16(this.p, clamp(Math.round(v), -32767, 32767), true); this.p += 2 } u32(v) { this.d.setUint32(this.p, v, true); this.p += 4 } f32(v) { this.d.setFloat32(this.p, v, true); this.p += 4 } f64(v) { this.d.setFloat64(this.p, v, true); this.p += 8 } out() { return this.b.slice(0, this.p) } }
@@ -33,7 +33,7 @@ export function encode(race, tick) {
   }
   const act = race.crystals.map((c, i) => [i, c.t]).filter(c => c[1] > 0); w.u8(act.length); for (const [i, t] of act) { w.u8(i); w.u16(t * 4000) } const who = k => k ? k.i : 255;
   w.u8(race.rockets.length); for (const r of race.rockets) { w.u16(r.id); w.u8(who(r.by)); w.u8(who(r.target)); w.u8(r.road); w.f32(r.s); w.f32(r.prog); w.f32(r.lat); w.u16(r.life * 4000) }
-  w.u8(race.slices.length); for (const r of race.slices) { w.u16(r.id); w.u8(who(r.by)); w.u8(r.road); w.f32(r.s); w.f32(r.prog); w.f32(r.lat); w.f32(r.vl); w.u16(r.life * 4000); w.i8(r.bounces + (r.back ? 64 : 0)) }
+  w.u8(race.slices.length); for (const r of race.slices) { w.u16(r.id); w.u8(who(r.by)); w.u8(r.road); w.f32(r.s); w.f32(r.prog); w.f32(r.lat); w.f32(r.vl); w.u16(r.life * 4000); w.u8(Math.max(0, r.bounces) & 15 | (r.shot ? 32 : 0) | (r.back ? 64 : 0)) }
   w.u8(race.bombs.length); for (const r of race.bombs) { w.u16(r.id); w.u8(who(r.by)); for (const f of ['x0', 'y0', 'z0', 'x1', 'y1', 'z1']) w.f32(r[f]); w.u16(r.t * 4000); w.u16(r.T * 4000) }
   const O = race.oils.slice(-60); w.u8(O.length); for (const r of O) { w.u16(r.id); w.u8(who(r.by)); w.u8(r.decoy ? 1 : r.flour ? 2 : 0); for (const f of ['x', 'y', 'z', 's', 'lat']) w.f32(r[f]); w.u16(r.life * 1000); w.u16(Math.min(r.age, 60) * 1000) }
   w.u8(race.movers.length); for (const r of race.movers) { w.u16(r.id); w.u8(who(r.by)); w.u8(who(r.target)); w.u8(r.road | (r.hammer ? 16 : 0) | r.ph << 5); for (const f of ['s', 'prog', 'lat', 'x', 'y', 'z', 'h']) w.f32(r[f]); w.u16(r.t * 1000) }
@@ -52,17 +52,17 @@ export function decode(race, b) {
   for (const c of race.crystals) if (c.t > 0) c.t = 0; for (let i = r.u8(); i--;) { const c = race.crystals[r.u8()], t = r.u16() / 4000; if (c) c.t = t } const who = i => K[i] || null, list = (old, read, put) => { const M = new Map(old.map(o => [o.id, o])), out = []; for (let i = r.u8(); i--;) { const id = r.u16(), o = M.get(id) || { id }; read(o); put?.(o); out.push(o) } return out };
   const along = y => o => { const a = race.track.road(o.road).at(o.s, o.lat, y); o.x = a.p.x; o.y = a.p.y; o.z = a.p.z; o.h = Math.atan2(-a.t.x, -a.t.z) };
   race.rockets = list(race.rockets, o => { o.by = who(r.u8()); o.target = who(r.u8()); o.road = r.u8(); o.s = r.f32(); o.prog = r.f32(); o.lat = r.f32(); o.life = r.u16() / 4000 }, o => { along(.85)(o); if (o.target === o.by) o.h += Math.PI });
-  race.slices = list(race.slices, o => { o.by = who(r.u8()); o.road = r.u8(); o.s = r.f32(); o.prog = r.f32(); o.lat = r.f32(); o.vl = r.f32(); o.life = r.u16() / 4000; const q = r.i8(); o.back = q > 32; o.bounces = q - (o.back ? 64 : 0) }, along(.75));
+  race.slices = list(race.slices, o => { o.by = who(r.u8()); o.road = r.u8(); o.s = r.f32(); o.prog = r.f32(); o.lat = r.f32(); o.vl = r.f32(); o.life = r.u16() / 4000; const q = r.u8(); o.back = !!(q & 64); o.shot = !!(q & 32); o.bounces = q & 15 }, along(.75));
   race.bombs = list(race.bombs, o => { o.by = who(r.u8()); for (const f of ['x0', 'y0', 'z0', 'x1', 'y1', 'z1']) o[f] = r.f32(); o.t = r.u16() / 4000; o.T = r.u16() / 4000 }, o => { const u = Math.min(1, o.t / o.T); o.x = o.x0 + (o.x1 - o.x0) * u; o.z = o.z0 + (o.z1 - o.z0) * u; o.y = o.y0 + (o.y1 - o.y0) * u + Math.sin(u * Math.PI) * 7 });
   race.oils = list(race.oils, o => { o.by = who(r.u8()); const c = r.u8(); o.decoy = c === 1; o.flour = c === 2; for (const f of ['x', 'y', 'z', 's', 'lat']) o[f] = r.f32(); o.life = r.u16() / 1000; o.age = r.u16() / 1000 });
-  race.movers = list(race.movers, o => { o.by = who(r.u8()); o.target = who(r.u8()); const q = r.u8(); o.road = q & 15; o.hammer = !!(q & 16); o.ph = q >> 5; for (const f of ['s', 'prog', 'lat', 'x', 'y', 'z', 'h']) o[f] = r.f32(); o.t = r.u16() / 1000 });
+  race.movers = list(race.movers, o => { o.by = who(r.u8()); o.target = who(r.u8()); const q = r.u8(); o.road = q & 15; o.hammer = !!(q & 16); o.ph = q >> 5; o.egg = o.ph >= 4; for (const f of ['s', 'prog', 'lat', 'x', 'y', 'z', 'h']) o[f] = r.f32(); o.t = r.u16() / 1000 });
   race.rank(); return early;
 }
 
 // ---------- events the server confirms: sounds, sparks and messages that must not be missed
-export const SURE = new Set(['use', 'hit', 'blocked', 'explode', 'pop', 'steal', 'finish', 'lap', 'stage', 'itemReady', 'overtake', 'enter', 'hover', 'slam', 'poof', 'boing']);
+export const SURE = new Set(['use', 'hit', 'blocked', 'explode', 'pop', 'steal', 'finish', 'lap', 'stage', 'itemReady', 'overtake', 'enter', 'hover', 'slam', 'poof', 'boing', 'yolk', 'smack']);
 const only = new Set(['finish', 'stage']);   // never guessed
-export const packEvent = (n, k, x) => { let a = null; if (n === 'use' || n === 'itemReady' || n === 'stage' || n === 'trick') a = x; else if (n === 'hit') a = { kind: x.kind, by: x.by ? x.by.i : null }; else if (n === 'blocked') a = { kind: x.kind }; else if (n === 'explode' || n === 'pop') a = { x: +x.x.toFixed(2), y: +x.y.toFixed(2), z: +x.z.toFixed(2), small: x.small || false }; else if (n === 'steal') a = x.i; else if (n === 'lap') a = { lap: x.lap, t: x.t }; else if (n === 'finish') a = k.finish; else if (n === 'enter') a = x.path; return [n, k ? k.i : -1, a] };
+export const packEvent = (n, k, x) => { let a = null; if (n === 'use' || n === 'itemReady' || n === 'stage' || n === 'trick') a = x; else if (n === 'hit') a = { kind: x.kind, by: x.by ? x.by.i : null }; else if (n === 'smack' || n === 'yolk') a = { by: x.by ? x.by.i : null }; else if (n === 'blocked') a = { kind: x.kind }; else if (n === 'explode' || n === 'pop') a = { x: +x.x.toFixed(2), y: +x.y.toFixed(2), z: +x.z.toFixed(2), small: x.small || false }; else if (n === 'steal') a = x.i; else if (n === 'lap') a = { lap: x.lap, t: x.t }; else if (n === 'finish') a = k.finish; else if (n === 'enter') a = x.path; return [n, k ? k.i : -1, a] };
 
 /** A player's side of an online race. io: {send(bytes)} ; emit(n, k, x) gets each event once */
 export class NetRace {
@@ -92,7 +92,7 @@ export class NetRace {
   /** An event from the server. Skipped when our own copy already showed it */
   event([n, i, a]) {
     while (this.log.length && this.log[0][2] < this.tick - 200) this.log.shift(); const j = this.log.findIndex(e => e[0] === n && e[1] === i); if (j >= 0) { this.log.splice(j, 1); return } const K = this.race.karts, k = K[i] || null; let x = a;
-    if (n === 'hit') x = { kind: a.kind, by: K[a.by] || null }; if (n === 'steal') x = K[a]; if (n === 'enter') x = this.race.track.road(a); if (n === 'finish') { k.finish = a; k.done = true } if (n === 'stage' && this.race.stage !== a) { this.race.stage = a; this.race.stageAt = this.race.time } this.emitOut(n, k, x);
+    if (n === 'hit') x = { kind: a.kind, by: K[a.by] || null }; if (n === 'smack' || n === 'yolk') x = { by: K[a.by] || null }; if (n === 'steal') x = K[a]; if (n === 'enter') x = this.race.track.road(a); if (n === 'finish') { k.finish = a; k.done = true } if (n === 'stage' && this.race.stage !== a) { this.race.stage = a; this.race.stageAt = this.race.time } this.emitOut(n, k, x);
   }
   /** Between show and hide the karts carry the positions to draw: between two ticks, plus what is left of the last correction */
   show() { if (this.shown) return; this.shown = true; const u = clamp(this.acc / STEP, 0, 1); this.race.karts.forEach((k, i) => { const p = this.keep[i], a = this.a[i], b = this.b[i], e = this.err[i]; p[0] = k.x; p[1] = k.y; p[2] = k.z; p[3] = k.h; k.x = a[0] + (b[0] - a[0]) * u + e[0]; k.y = a[1] + (b[1] - a[1]) * u + e[1]; k.z = a[2] + (b[2] - a[2]) * u + e[2]; k.h = b[3] - ang(b[3] - a[3]) * (1 - u) + e[3] }) }

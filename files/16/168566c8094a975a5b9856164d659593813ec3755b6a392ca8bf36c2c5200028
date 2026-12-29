@@ -13,7 +13,7 @@ const gear = id => { const sk = (SKINS[id] || []).filter(s => s.rarity < 4), v =
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]] } return a };
 
 // The installed game brings `desktop.net`, a sealed line to a server: {connect(address, name, fresh), send(message), fast(bytes), close(), on(f)}
-const io = globalThis.desktop?.net || null, VER='0.17';
+const io = globalThis.desktop?.net || null, VER='0.18';
 export const net = {
   status: 'off', why: '', rtt: 0, addr: '', retry: 0, wish: null, can: !!io,
   /** true once a real server is on the other end */ live: false, /** rooms open on the server: {id, leader, n, racing}. The code is never in this list */ rooms: [], room: null, subs: [], on(f) { this.subs.push(f) }, emit(n, d) { for (const f of this.subs) f(n, d) },

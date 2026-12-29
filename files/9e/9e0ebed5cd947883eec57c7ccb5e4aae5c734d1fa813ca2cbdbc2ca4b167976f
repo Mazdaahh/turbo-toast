@@ -3,13 +3,14 @@
 import {boosts} from './boosts.js';
 import {T} from './util.js';import {Hazards} from './hazards.js';import {hazardsFor,TOAST_EVERY,STEER,BOARD} from './tuning.js';
 export const TUNE={top:28.5,topStat:.55,accel:19.8,accelStat:2.1,turn:1.13,turnStat:.045,driftTurn:1.075,driftTop:1.04,highSpeed:.31,driftBase:.94,driftSteer:.54,gravity:24,offroad:.56,boostTop:1.34,boostAccel:52,charge:[.55,1.25,2.15],turbo:[.65,1.15,1.8],padTime:.95,radius:1.15};
-export const ITEMS=['rocket','boost','triple','oil','shield','zap','magnet','jam','popcorn','ghost','giant','toast3','decoy','express','spring','flour','whirl','hammer'];
+export const ITEMS=['rocket','boost','triple','oil','shield','zap','magnet','jam','popcorn','ghost','giant','toast3','decoy','express','spring','flour','whirl','hammer','egg','pan','toaster'];
 export const SPEEDS=[{id:'simmer',name:'Simmer',k:.98},{id:'sizzle',name:'Sizzle',k:1.15},{id:'scorch',name:'Scorch',k:1.34}];
 // item odds by race position, from leader to last
 export const FLY=5.1; // how long the camera looks round a map before 3-2-1
 export const ODDS={rocket:[0,3,3,3,2,1],boost:[2,3,3,2,2,1],triple:[0,0,1,2,3,3],oil:[2.5,2,1,1,0,0],shield:[2,2.5,2,1,1,.5],zap:[0,0,0,0,1,1.5],magnet:[0,1,2,2,2,1],
  jam:[0,1,2,2,1,1],popcorn:[2,2,3,3,2,1],ghost:[1.5,1.5,1,2,2,1],giant:[0,0,0,1,2.5,3],toast3:[2,3,3,2,1,0],decoy:[2.5,2,1,0,0,0],express:[0,0,0,0,1,3.5],
- spring:[2.5,2,1.5,1,1,0],flour:[2.5,2,1.5,1,0,0],whirl:[0,1,2,2,2,1],hammer:[0,0,0,0,1,2.5]};
+ spring:[2.5,2,1.5,1,1,0],flour:[2.5,2,1.5,1,0,0],whirl:[0,1,2,2,2,1],hammer:[0,0,0,0,1,2.5],egg:[0,1.5,2,2,1.5,.5],pan:[2.5,2,1.5,1,.5,0],toaster:[0,1.5,2.5,2,1.5,.5]};
+export const EGG={hover:1.15,yolk:5},PAN={time:12,reach:4},GUN={speed:80,assist:3}; // Egg Drone, Frying Pan, Toaster
 // driving in another kart's wake: how far back and how wide it reaches, how much faster it pulls you, seconds until it slings you forward, and that boost. The leader leaves a much bigger one
 export const SLIP={fill:.4,pack:{far:20,wide:1.7,pull:.07,full:1.2,time:.9,pow:.75},lead:{far:55,wide:2.8,pull:.14,full:.95,time:1.25,pow:1}};
 export const WHIRL={ahead:58,back:-24,life:5,most:3}; // metres a second up the road / down the road, seconds it lasts, how many it can catch before it blows out
@@ -83,7 +84,7 @@ export class Race{
  say(n,k,x){this.emit(n,k,x)}
  giveBoost(k,t,pow=1){if(k.boost<=0||pow>=k.boostPow)k.boostPow=pow;k.boost=Math.max(k.boost,t);this.say('boost',k,{t,pow})}
  hit(k,kind,by){if(k.done&&this.mode!='demo'||k.fall>0)return false;if(k.inv>0||k.spinT>0||k.ghost>0||k.express>0||k.giant>0&&kind!='giant')return false;k.took++;if(k.shield>0){k.shield=0;k.inv=.8;this.say('blocked',k,{kind});return false}
-  k.spinT=kind=='zap'?.75:1.15;k.spinDur=k.spinT;k.spin=0;k.inv=k.spinT+1.6;k.drift=0;k.charge=0;k.level=0;k.boost=0;k.v*=kind=='zap'?.55:.3;if(kind=='rocket')k.vy=5.5,k.grounded=false;this.say('hit',k,{kind,by});return true}
+  k.spinT=kind=='zap'?.75:kind=='shot'?.6:1.15;k.spinDur=k.spinT;k.spin=0;k.inv=k.spinT+1.6;k.drift=0;k.charge=0;k.level=0;k.boost=0;k.v*=kind=='zap'?.55:kind=='shot'?.6:.3;if(kind=='rocket')k.vy=5.5,k.grounded=false;this.say('hit',k,{kind,by});return true}
  // metres past the lip of ramp r (negative: before it). At a fork a kart can already count as being on the other road while it still drives over this ramp
  lip(r,l,x,z){if(r.road==l.road)return l.s-r.s;if((x-r.p.x)**2+(z-r.p.z)**2>900)return null;const R=this.track.road(r.road),m=R.locate(x,z,r.ix);return m.over||Math.abs(m.lat)>R.wl[m.i]||Math.abs(m.y-l.y)>2?null:m.s-r.s}
  groundY(l,x,z){let y=l.y;for(const r of this.ramps){const d=this.lip(r,l,x,z);if(d!=null&&d>=-r.len&&d<=0)y+=r.h*(1+d/r.len)}return y}
@@ -111,7 +112,7 @@ export class Race{
   this.bumps(dt);this.dangers(dt);this.pickups(dt);this.weapons(dt);this.rank();if(this.stage>2||this.sprint&&this.started)for(let i=0;i<this.cueAt.length;i++)if(this.cueAt[i]<0){const at=this.sprint?this.def.cues[i]-this.track.s0:(this.laps-1)*this.track.len+this.def.cues[i];if(this.karts.some(k=>k.prog>=at))this.cueAt[i]=this.time}
   if(!this.over&&this.karts.filter(k=>k.human).every(k=>k.done)&&this.mode!='demo'){this.over=true;this.say('over',this.me)}}
  inGutter(k){const s=k.loc.s,l=k.loc.lat;for(const g of this.def.gutters)if(s>=g.from&&s<=g.to){const u=this.track.W(s),q=l*g.side+(k.drift?.2:0);return q>u-1.95&&q<u+.7}return false}
- drive(k,dt){const I=k.in,Tn=TUNE,tr=this.track,RD=tr.road(k.loc.road);if(k.boost>0)k.boost=Math.max(0,k.boost-dt);if(k.inv>0)k.inv=Math.max(0,k.inv-dt);if(k.shield>0)k.shield=Math.max(0,k.shield-dt);if(k.dust>0)k.dust=Math.max(0,k.dust-dt);if(k.flat>0)k.flat=Math.max(0,k.flat-dt);if(k.zap>0)k.zap=Math.max(0,k.zap-dt);if(k.magnet>0)k.magnet=Math.max(0,k.magnet-dt);if(k.stall>0)k.stall=Math.max(0,k.stall-dt);if(k.cool>0)k.cool=Math.max(0,k.cool-dt);if(k.ghost>0)k.ghost=Math.max(0,k.ghost-dt);if(k.giant>0)k.giant=Math.max(0,k.giant-dt);if(k.express>0)k.express=Math.max(0,k.express-dt);if(k.jam>0)k.jam=Math.max(0,k.jam-dt);if(k.slow>0)k.slow=Math.max(0,k.slow-dt);if(k.slip>0)k.slip=Math.max(0,k.slip-dt);if(k.fall>0)return this.falling(k,dt);
+ drive(k,dt){const I=k.in,Tn=TUNE,tr=this.track,RD=tr.road(k.loc.road);if(k.boost>0)k.boost=Math.max(0,k.boost-dt);if(k.inv>0)k.inv=Math.max(0,k.inv-dt);if(k.shield>0)k.shield=Math.max(0,k.shield-dt);if(k.dust>0)k.dust=Math.max(0,k.dust-dt);if(k.yolk>0)k.yolk=Math.max(0,k.yolk-dt*(k.drift?3:1));if(k.pan>0)k.pan=Math.max(0,k.pan-dt);if(k.flat>0)k.flat=Math.max(0,k.flat-dt);if(k.zap>0)k.zap=Math.max(0,k.zap-dt);if(k.magnet>0)k.magnet=Math.max(0,k.magnet-dt);if(k.stall>0)k.stall=Math.max(0,k.stall-dt);if(k.cool>0)k.cool=Math.max(0,k.cool-dt);if(k.ghost>0)k.ghost=Math.max(0,k.ghost-dt);if(k.giant>0)k.giant=Math.max(0,k.giant-dt);if(k.express>0)k.express=Math.max(0,k.express-dt);if(k.jam>0)k.jam=Math.max(0,k.jam-dt);if(k.slow>0)k.slow=Math.max(0,k.slow-dt);if(k.slip>0)k.slip=Math.max(0,k.slip-dt);if(k.fall>0)return this.falling(k,dt);
   if(!this.started){if(k.human){if(I.gas>.5){if(k.gasAt==null)k.gasAt=this.clock}else k.gasAt=null}k.v=0;k.rev=I.gas;return}
   const spinning=k.spinT>0;if(spinning){k.spinT-=dt;k.spin=clamp(1-k.spinT/k.spinDur);if(k.spinT<=0){k.spin=0}}
   const st=spinning?0:clamp(I.steer,-1,1)*(k.slip>0?.4:1)+(k.slip>0?Math.sin(this.time*5+k.wob)*.35:0);k.steer=lerp(k.steer,st,1-Math.exp(-dt*(k.human?(Math.abs(st)<Math.abs(k.steer)||st*k.steer<0?28:20):9)));
@@ -167,11 +168,11 @@ export class Race{
   const lap=Math.floor(k.prog/this.run)+1;if(lap>k.lap){{const st=this.sprint?0:lap>=this.laps?3:lap>this.laps/2?2:1;if(st>this.stage&&this.laps>1&&lap<=this.laps&&this.mode!='demo'&&this.mode!='tutorial'){this.stage=st;this.stageLap=lap;this.stageAt=this.time;this.say('stage',null,st)}}if(lap==this.laps)k.lastLapPlace=k.place;const first=k.lap==0;k.lap=lap;if(!first&&!k.done){const t=this.time-k.lapStart;k.laps.push(t);k.lapStart=this.time;if(lap>this.laps&&this.mode!='demo'){k.done=true;k.finish=this.time;k.item=null;k.roll=0;this.say('finish',k)}else this.say('lap',k,{lap,t})}else if(first)k.lapStart=0}
   const t=Q.t[l.i],al=fx*t.x+fz*t.z;k.wrong=al<-.35&&k.v>4?k.wrong+dt:0;
   if(k.ai||k.done||k.bot){k.stuck=(Math.abs(k.v)<3||al<-.2)&&!spinning?k.stuck+dt:0;if(k.stuck>2.2&&!(this.sprint&&k.done))this.respawn(k)}
-  if(k.roll>0){k.roll-=dt;if(k.roll<=0&&this.net=='client'&&!k.next)k.roll=.004;else if(k.roll<=0){k.item=k.next;k.count=k.item=='triple'?3:1;k.useAt=this.time+.8+this.rnd()*4;this.say('itemReady',k,k.item)}}
+  if(k.roll>0){k.roll-=dt;if(k.roll<=0&&this.net=='client'&&!k.next)k.roll=.004;else if(k.roll<=0){k.item=k.next;k.count=k.item=='triple'||k.item=='toaster'?3:1;k.useAt=this.time+.8+this.rnd()*4;this.say('itemReady',k,k.item)}}
   if(I.item&&!k.itemHeld&&k.item)k.press=.3;k.itemHeld=I.item;if(k.press>0){k.press-=dt;if(!k.item)k.press=0;else if(this.use(k))k.press=0}
   this.slip(k,dt)}
  band(k){if(this.mode=='demo')return k.pace;const d=(this.lead().prog-k.prog)/60;return k.pace+clamp(d,-1,1.6)*this.D.band}
- slip(k,dt){let w=null;if(k.v>14&&!k.done&&k.spinT<=0)for(const o of this.karts)if(o!=k&&!o.done&&o.loc.road==k.loc.road&&o.v>13){const d=o.prog-k.prog,q=o.place==1?SLIP.lead:SLIP.pack;if(d>2&&d<q.far&&Math.abs(o.loc.lat-k.loc.lat)<q.wide&&w!=SLIP.lead)w=q}
+ slip(k,dt){let w=null;if(k.v>14&&!(k.dust>0)&&!k.done&&k.spinT<=0)for(const o of this.karts)if(o!=k&&!o.done&&o.loc.road==k.loc.road&&o.v>13){const d=o.prog-k.prog,q=o.place==1?SLIP.lead:SLIP.pack;if(d>2&&d<q.far&&Math.abs(o.loc.lat-k.loc.lat)<q.wide&&w!=SLIP.lead)w=q}
   if(w)k.wake=w==SLIP.lead?2:1;k.draft=w?Math.min(w.full,k.draft+dt):Math.max(0,k.draft-dt*2.5);
   if(w&&k.draft>=w.full&&k.boost<=.05){k.draft=SLIP.fill;this.giveBoost(k,w.time,w.pow);this.say('slip',k,k.wake)}}
  bumps(){const K=this.karts,R=TUNE.radius*2;for(let a=0;a<K.length;a++)for(let b=a+1;b<K.length;b++){const p=K[a],q=K[b];let dx=q.x-p.x,dz=q.z-p.z;if(dx*dx+dz*dz>16||Math.abs(p.y-q.y)>1.6||p.fall>0||q.fall>0||p.ghost>0||q.ghost>0)continue;let d=Math.sqrt(dx*dx+dz*dz);if(d>=R*(p.giant>0||q.giant>0?1.45:1)||d<1e-4)continue;{const big=p.giant>0||p.express>0?p:q.giant>0||q.express>0?q:null,sm=big==p?q:p;if(big&&!(sm.giant>0||sm.express>0)){this.hit(sm,'giant',big);continue}}dx/=d;dz/=d;const wa=2+p.stats.weight,wb=2+q.stats.weight,e=R-d,ta=wb/(wa+wb),tb=1-ta;
@@ -193,6 +194,8 @@ export class Race{
  draw(k){const n=this.karts.length,q=n<2?2:Math.round((k.place-1)/(n-1)*5);let sum=0,got='boost';for(const i of ITEMS)sum+=this.odds(k,i,q);let r=this.rnd()*sum;for(const i of ITEMS){r-=this.odds(k,i,q);if(r<0){got=i;break}}k.had.unshift(got);k.had.length=Math.min(3,k.had.length);return got}
  // who the hammer is after: whoever leads (never its own thrower)
  mark(by){return this.order.find(o=>o!=by&&!o.done)||null}
+ // the drone goes for the racer just ahead; from first place it turns round for whoever is closest behind
+ eggFor(k){let b=this.ahead(k);if(!b)for(const o of this.karts)if(o!=k&&!o.done&&(!b||o.prog>b.prog))b=o;return b}
  ahead(k){let b=null;for(const o of this.karts)if(o!=k&&o.prog>k.prog&&!o.done&&(!b||o.prog<b.prog))b=o;return b}
  // true when the item really went off. A press that comes a moment too early (still spinning, just used one) is kept for .3 s
  use(k){if(!k.item||k.spinT>0||k.fall>0||k.done||!this.started||k.cool>0)return false;const back=!!k.in.look; // held back: everything that is thrown goes behind
@@ -213,10 +216,18 @@ export class Race{
   if(it=='spring'){k.vy=10.5;k.y+=.05;k.grounded=false;k.jumped=true;k.trick=false;k.air=0;k.drift=0;this.giveBoost(k,1.1,.8);this.say('boing',k)}
   if(it=='flour')for(const[d,l]of[[4,0],[10,-3.2],[10,3.2]]){const R=this.track.road(L.road),s=L.road?Math.max(.2,L.s-d):L.s-d,w=R.W(s)-1.6,a=R.at(s,clamp(L.lat*.7+l,-w,w),.04);this.oils.push({flour:true,x:a.p.x,y:a.p.y,z:a.p.z,s:L.road?-99:this.track.wrap(s),lat:clamp(L.lat*.7+l,-w,w),by:k,life:14,age:0,id:++this.nid})}
   if(it=='whirl')this.movers.push({hammer:false,by:k,target:back?null:this.ahead(k),road:L.road,s:Math.max(L.road?.1:-9,L.s+(back?-4:4)),prog:k.prog+(back?-4:4),lat:L.lat,ph:back?1:0,t:0,x:k.x,y:k.y,z:k.z,h:k.h,id:++this.nid});
+  if(it=='egg'){const g=this.eggFor(k);if(g)this.movers.push({hammer:false,egg:true,by:k,target:g,road:0,s:L.ms,prog:k.prog,lat:L.lat,ph:4,t:0,x:k.x,y:k.y+2.6,z:k.z,h:k.h,id:++this.nid})}
+  if(it=='pan')k.pan=PAN.time;
+  // a slice shot straight out of the toaster: the kart does the aiming, the toaster only nudges it toward whoever is in front
+  if(it=='toaster'){const r=this.rgt(k),V=GUN.speed*Math.max(1,this.sk);let vl=(-Math.sin(k.h)*r.x-Math.cos(k.h)*r.z)*V,g=null;for(const o of this.karts){const d=o.prog-k.prog;if(o!=k&&!o.done&&o.fall<=0&&o.loc.road==L.road&&d>2&&d<60&&Math.abs(o.loc.lat-L.lat)<2+d*.2&&(!g||o.prog<g.prog))g=o}vl=clamp(vl,-14,14);if(g)vl+=clamp((g.loc.lat-L.lat)/Math.max(.05,(g.prog-k.prog)/Math.max(20,V-g.v))-vl,-GUN.assist,GUN.assist);
+   this.slices.push({shot:true,back:false,road:L.road,s:Math.max(L.road?.1:-9,L.s+2.6),prog:k.prog+2.6,lat:L.lat,vl,by:k,id:++this.nid,life:1.1,x:k.x,y:k.y,z:k.z,h:k.h,bounces:0})}
   if(it=='hammer'){this.hamT=this.time+HAMMER.rest;this.movers.push({hammer:true,by:k,target:this.mark(k),road:0,s:L.ms,prog:k.prog,lat:L.lat,ph:0,t:0,x:k.x,y:k.y+2.4,z:k.z,h:k.h,id:++this.nid})}
   this.say('use',k,it);return true}
  // things that travel on their own: the whirlwind, and the Golden Hammer. Nothing on the way can stop the hammer
  moving(dt){const tr=this.track;for(const m of this.movers){m.t+=dt;
+   if(m.egg){const g=m.target;if(!g||g.done||m.ph==4&&m.t>9){m.ph=9;continue}const y=g.y+3.1+Math.sin(m.t*5)*.12;
+    if(m.ph==4){const gap=g.prog-m.prog,far=Math.abs(gap),near=clamp(1-(far-4)/22),ds=(g.v+Math.sign(gap)*Math.max(26,far*.8))*dt;m.s=tr.wrap(m.s+ds);m.prog+=ds;m.lat=lerp(m.lat,g.loc.lat,dt*2);const a=tr.at(m.s,m.lat,3.6);m.x=lerp(a.p.x,g.x,near);m.y=lerp(a.p.y,y,near);m.z=lerp(a.p.z,g.z,near);m.h=Math.atan2(-a.t.x,-a.t.z);if(far<4){m.ph=5;m.t=0;this.say('drone',g)}continue}
+    m.x=g.x;m.y=y;m.z=g.z;m.h=g.h;m.prog=g.prog;m.s=g.loc.ms;if(g.fall>0)m.t=Math.min(m.t,.3);if(m.t>=EGG.hover){m.ph=9;if(g.shield>0){g.shield=0;this.say('blocked',g,{kind:'egg'})}else if(g.ghost<=0){g.yolk=EGG.yolk;this.say('yolk',g,{by:m.by})}}continue}
    if(!m.hammer){if(m.t>WHIRL.life){m.ph=9;continue}const back=m.ph==1;let g=m.target;this.advance(m,(back?WHIRL.back:Math.max(WHIRL.ahead,WHIRL.ahead*this.sk))*dt);if(back){g=null;for(const o of this.karts){const d=m.prog-o.prog;if(o!=m.by&&!o.done&&o.loc.road==m.road&&d>-1&&d<50&&(!g||o.prog>g.prog))g=o}if(g)m.lat+=clamp(g.loc.lat-m.lat,-1,1)*dt*8}else{/* past the first one: on to the next */if(g&&(g.done||g.prog<m.prog-2)){let n=null;for(const o of this.karts)if(o!=m.by&&!o.done&&o.prog>m.prog&&(!n||o.prog<n.prog))n=o;g=m.target=n}}const R=tr.road(m.road),W=Math.max(1,R.W(m.s)-1.8);if(g&&!g.done&&g.prog-m.prog>-2&&g.prog-m.prog<45&&g.loc.road==m.road)m.lat+=clamp(g.loc.lat-m.lat,-1,1)*dt*(back?0:9);m.lat+=Math.cos(m.t*3.1+m.id)*dt*6;m.lat=clamp(m.lat,-W,W);const a=R.at(m.s,m.lat,.05);m.x=a.p.x;m.y=a.p.y;m.z=a.p.z;m.h=Math.atan2(-a.t.x,-a.t.z);
     for(const k of this.karts)if((m.n||0)<WHIRL.most&&(k!=m.by||m.t>1.5)&&k.loc.road==m.road&&this.solid(k)&&(k.x-m.x)**2+(k.z-m.z)**2<6.2&&k.y-m.y<3&&k.y>m.y-1.5&&!(k.hazT>this.time)){k.hazT=this.time+1;if(m.t<WHIRL.life&&this.hit(k,'whirl',m.by)){if((m.n=(m.n||0)+1)>=WHIRL.most)m.t=Math.max(m.t,WHIRL.life-.25);k.vy=9.5;k.y+=.05;k.grounded=false;k.jumped=false}}continue}
    let g=m.target;if(m.ph<1){const w=this.mark(m.by);if(w!=g){m.target=g=w}}else if(!g||g.done){m.ph=0;m.t=0;m.target=g=this.mark(m.by)}
@@ -227,13 +238,16 @@ export class Race{
   this.movers=this.movers.filter(m=>m.ph<9)}
  // only a shield helps: not a ghost, not a giant, not the Express, not the moment of grace after a hit
  slam(k,by){this.say('slam',k);if(k.fall>0||k.done)return;if(k.shield>0){k.shield=0;k.inv=.8;this.say('blocked',k,{kind:'hammer'});return}k.took++;k.ghost=k.giant=k.express=k.magnet=0;k.spinT=k.spinDur=.95;k.spin=0;k.inv=2.6;k.flat=HAMMER.flat;k.drift=k.charge=k.level=k.boost=0;k.v*=.12;k.vy=0;this.say('hit',k,{kind:'hammer',by})}
- weapons(dt){const tr=this.track;this.moving(dt);for(const r of this.rockets){r.life-=dt;const back=r.target==r.by; // its own thrower as the target: fired backwards
+ // the pan: one swing at the first rival who comes close. No spin, just a shove sideways and a bit of speed gone
+ pans(){for(const k of this.karts){if(!(k.pan>0)||k.pan>PAN.time-.35||k.done||k.spinT>0||k.fall>0)continue;let b=null,m=PAN.reach**2;for(const o of this.karts){if(o==k||o.done||o.fall>0||o.spinT>0||o.inv>0||o.shield>0||o.giant>0||!this.solid(o)||Math.abs(o.y-k.y)>2)continue;const d=(o.x-k.x)**2+(o.z-k.z)**2;if(d<m){m=d;b=o}}if(!b)continue;
+   k.pan=0;const r=this.rgt(b);b.push=clamp(b.push+(((b.x-k.x)*r.x+(b.z-k.z)*r.z)>=0?7:-7),-9,9);b.v*=.74;b.slow=Math.max(b.slow,.5);b.boost=0;b.draft=0;this.say('smack',b,{by:k})}}
+ weapons(dt){const tr=this.track;this.moving(dt);this.pans();for(const r of this.rockets){r.life-=dt;const back=r.target==r.by; // its own thrower as the target: fired backwards
    this.advance(r,Math.max(50,50*this.sk)*(back?-.7:1)*dt);const g=r.target;if(back){let n=null;for(const o of this.karts){const d=r.prog-o.prog;if(o!=r.by&&o.loc.road==r.road&&d>-1&&d<32&&(!n||o.prog>n.prog))n=o}if(n)r.lat+=clamp(n.loc.lat-r.lat,-1,1)*Math.min(1,dt*3)}else if(g&&!g.done){const d=g.prog-r.prog;if(d>-3&&d<60)r.lat+=clamp(g.loc.lat-r.lat,-1,1)*Math.min(1,dt*(d<25?11:4))*Math.min(2.2,Math.abs(g.loc.lat-r.lat))}else if(!r.road){const i=Math.round(r.s/tr.step)%tr.N;r.lat=lerp(r.lat,this.line.lat[i],dt*2)}
    const a=tr.road(r.road).at(r.s,r.lat,.85);r.x=a.p.x;r.y=a.p.y;r.z=a.p.z;r.h=Math.atan2(-a.t.x,-a.t.z)+(back?Math.PI:0);
    for(const k of this.karts)if(k!=r.by&&k.ghost<=0&&k.loc.road==r.road&&(k.x-r.x)**2+(k.z-r.z)**2<5.5&&k.y-r.y<1.5){this.hit(k,'rocket',r.by);r.life=0;this.say('explode',k,r)}
    for(const o of this.oils)if(!o.flour&&Math.abs(o.s-r.s)<2&&Math.abs(o.lat-r.lat)<1.4){o.life=0;r.life=0;this.say('explode',null,r)}}
-  for(const p of this.slices){p.life-=dt;this.advance(p,46*this.sk*(p.back?-.7:1)*dt);const R=tr.road(p.road);p.lat+=p.vl*dt;if(Math.abs(p.lat)>R.WL(p.s)-.6){p.lat=Math.sign(p.lat)*(R.WL(p.s)-.6);p.vl*=-1;if(--p.bounces<0)p.life=0;this.say('tink',null,p)}const a=R.at(p.s,p.lat,.75);p.x=a.p.x;p.y=a.p.y;p.z=a.p.z;p.h=Math.atan2(-a.t.x,-a.t.z);
-   for(const k of this.karts)if(p.life>0&&(k!=p.by||p.life<2.4)&&k.ghost<=0&&(k.x-p.x)**2+(k.z-p.z)**2<4.4&&Math.abs(k.y-p.y)<1.6){this.hit(k,'toast',p.by);p.life=0;this.say('explode',k,{...p,small:2})}}
+  for(const p of this.slices){p.life-=dt;this.advance(p,(p.shot?GUN.speed*Math.max(1,this.sk):46*this.sk*(p.back?-.7:1))*dt);const R=tr.road(p.road);p.lat+=p.vl*dt;if(Math.abs(p.lat)>R.WL(p.s)-.6){p.lat=Math.sign(p.lat)*(R.WL(p.s)-.6);p.vl*=-1;if(--p.bounces<0)p.life=0;this.say('tink',null,p)}const a=R.at(p.s,p.lat,.75);p.x=a.p.x;p.y=a.p.y;p.z=a.p.z;p.h=Math.atan2(-a.t.x,-a.t.z);
+   for(const k of this.karts)if(p.life>0&&(k!=p.by||!p.shot&&p.life<2.4)&&k.ghost<=0&&(k.x-p.x)**2+(k.z-p.z)**2<4.4&&Math.abs(k.y-p.y)<1.6){this.hit(k,p.shot?'shot':'toast',p.by);p.life=0;this.say('explode',k,{...p,small:p.shot?3:2})}}
   for(const b of this.bombs){b.t+=dt;const u=Math.min(1,b.t/b.T);b.x=lerp(b.x0,b.x1,u);b.z=lerp(b.z0,b.z1,u);b.y=lerp(b.y0,b.y1,u)+Math.sin(u*Math.PI)*7;if(u>=1){this.say('pop',null,b);for(const k of this.karts)if((k.x-b.x)**2+(k.z-b.z)**2<21&&Math.abs(k.y-b.y)<3)this.hit(k,'popcorn',b.by)}}
   this.slices=this.slices.filter(p=>p.life>0);this.bombs=this.bombs.filter(b=>b.t<b.T);
   for(const o of this.oils){o.life-=dt;o.age+=dt;if(o.flour){if(o.age>.25)for(const k of this.karts)if((k!=o.by||o.age>1.5)&&this.solid(k)&&k.shield<=0&&k.giant<=0&&(k.x-o.x)**2+(k.z-o.z)**2<11&&Math.abs(k.y-o.y)<2){if(!(k.dust>.4))this.say('poof',k);k.dust=2.2;k.slow=Math.max(k.slow,.15)}continue}for(const k of this.karts)if((k!=o.by||o.age>1.2)&&k.grounded&&this.solid(k)&&(k.x-o.x)**2+(k.z-o.z)**2<2.9&&Math.abs(k.y-o.y)<1){this.hit(k,o.decoy?'decoy':'oil',o.by);o.life=0;if(o.decoy)this.say('explode',k,{...o,y:o.y+.8,small:true})}}
@@ -258,7 +272,7 @@ export class Race{
   // obstacles: where will they be when we get there?
   if(onB&&!BL)lat=0;if(k.express<=0)for(const h of this.haz.list){if(h.grow<.5||h.road!=onB||h.hit=='boost'||h.hit=='launch'||h.hit=='push')continue;let d=h.S-k.loc.s;if(!onB)d=tr.gap(d+12)-12;const Z=h.kind=='zone';if(d<(Z?-h.len:0)||d>44)continue;const c=this.haz.at(h,this.time+Math.max(0,d)/Math.max(9,k.v+(h.kind=='roll'?-(h.dir??-1)*h.vel:0)),this.tmp||(this.tmp={}));if(!c.on&&h.kind!='slide'&&!(h.kind=='drop'&&c.k>.05)&&h.kind!='roll')continue;
    const need=(Z?h.hw:h.r)+1.7,L=c.lat;if(Math.abs(L-lat)<need&&this.rnd()<.55+k.skill*.5){const A=L+need,B=L-need,lim=Wh-.9;lat=A>lim?B:B<-lim?A:Math.abs(A-k.loc.lat)<Math.abs(B-k.loc.lat)?A:B}}
-  if(k.jam>0||k.dust>.6)lat+=Math.sin(this.time*2.3+k.wob)*2.6;
+  if(k.jam>0||k.dust>.6||k.yolk>.6)lat+=Math.sin(this.time*2.3+k.wob)*2.6;
   {const i0=k.loc.i,i1=RD.ix(i0+Math.round(look)),m=q=>RD.drop(i0,q)||RD.drop(i1,q)?2.7:1.1;lat=clamp(lat,-Wh+m(-1),Wh-m(1))}let a;if(onB){const S=k.loc.s+look;a=S<RD.len?RD.at(S,lat).p:tr.at(RD.s1+S-RD.len,-RD.side*0+clamp(this.line.lat[at(RD.s1+20)],-3,3)*.3+this.latAt(RD)*.7).p}
   else if(k.plan){const d=tr.gap(k.plan.s0-s);if(d>tr.len/2&&d<tr.len-k.plan.mouth)k.plan=null;const D=d>tr.len/2?d-tr.len:d;a=k.plan&&look>D?k.plan.at(look-D,0).p:tr.at(s+look,k.plan?k.plan.side*tr.W(s+look)*(k.plan.hidden?.6:.72):lat).p}else a=tr.at(s+look,lat).p;const want=Math.atan2(-(a.x-k.x),-(a.z-k.z)),e=ang(k.h-want); // + = target to the right
   I.steer=clamp(e*3.1,-1,1);
@@ -268,7 +282,7 @@ export class Race{
   const vc=(k.drift?1.45:1.12)*Math.sqrt(this.sk)*1.3/Math.max(.02,Math.max(Math.abs(c),Math.abs(near)));I.brake=k.express<=0&&k.v>vc+2.5&&k.v>13?.75:0;I.gas=I.brake?0:1;
   I.item=false;if(k.item=='shield'&&!(k.shield>0)&&!k.done){const m=this.movers.find(m=>m.hammer&&m.ph==1&&m.target==k);if(m&&m.t>.5+(1-k.skill)*.5+(k.wob%1)*.5&&(k.wob*7+this.hamT|0)%10<4+k.skill*5)I.item=true}
   if(!I.item&&k.item&&this.time>k.useAt&&!k.done&&this.rnd()<dt*4*this.D.items){const f=this.ahead(k),gap=f?f.prog-k.prog:999;let b=999;for(const o of this.karts)if(o!=k&&o.prog<k.prog)b=Math.min(b,k.prog-o.prog);const it=k.item,str=Math.abs(c)<.015;
-   I.item=it=='rocket'?gap<65:it=='oil'?b<22:it=='boost'||it=='triple'?str&&!k.off:it=='shield'?b<30:it=='magnet'?gap<45&&str:it=='decoy'?b<30:it=='toast3'?gap<45||b<8:it=='popcorn'?gap<60||b<14:it=='giant'?gap<40:it=='jam'?k.place>1:it=='spring'?b<26&&str:it=='flour'?b<34:it=='whirl'?gap<110||b<30:true;I.look=it=='popcorn'&&gap>60||it=='whirl'&&gap>=110||it=='toast3'&&gap>=45;if(this.time>k.useAt+9)I.item=true}
+   I.item=it=='rocket'?gap<65:it=='oil'?b<22:it=='boost'||it=='triple'?str&&!k.off:it=='shield'?b<30:it=='magnet'?gap<45&&str:it=='decoy'?b<30:it=='toast3'?gap<45||b<8:it=='popcorn'?gap<60||b<14:it=='giant'?gap<40:it=='jam'?k.place>1:it=='spring'?b<26&&str:it=='flour'?b<34:it=='whirl'?gap<110||b<30:it=='egg'?gap<140||b<60:it=='pan'?b<25||gap<18:it=='toaster'?gap<42&&!!this.ahead(k)&&Math.abs(this.ahead(k).loc.lat-k.loc.lat)<4.5:true;I.look=it=='popcorn'&&gap>60||it=='whirl'&&gap>=110||it=='toast3'&&gap>=45;if(this.time>k.useAt+9)I.item=true}
   if(k.done&&this.mode!='demo'){I.item=false;if(k.v>19)I.gas=.2;if(this.sprint){const left=tr.len-25-k.loc.ms-k.i*5,v=Math.max(0,Math.min(24,left*.22));if(k.v>v){I.gas=0;I.brake=k.v>v+2||v<1?.7:0}if(k.v<1.5&&left<30){I.gas=I.brake=0;k.v*=.8}I.drift=false}}}
  // lateral position where a branch rejoins the main road
  latAt(B){if(B.jl==null){const p=B.p.at(-1);B.jl=this.track.nearMain(p.x,p.z,p.y).lat}return B.jl}

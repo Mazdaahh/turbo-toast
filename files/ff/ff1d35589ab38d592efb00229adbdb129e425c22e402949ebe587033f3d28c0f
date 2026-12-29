@@ -19,7 +19,9 @@ export const DRIVERS=Object.fromEntries(MODS.map(m=>[m.driver.id,m.driver]));
 const CLASSIC={id:'classic',name:'Classic',rarity:0};
 // every racer has one: won by taking gold in all cups with that racer. The shader does the rest (uPrism)
 const PRISM={id:'prism',name:'Prismatic',rarity:5,secret:true,colors:['#ff5ad0','#5affd0','#ffe14a']};
-export const SKINS=Object.fromEntries(MODS.map(m=>{const l=m.skins||SKIN_LIST[m.driver.id]||[];return[m.driver.id,[...(l.some(s=>s.id=='classic')?l:[CLASSIC,...l]),PRISM]]}));
+// the last skin: nothing in the game may mention it until profile.master() is true
+const VOID={id:'void',name:'Black Diamond',rarity:5,hidden:true,colors:['#0b0a14','#3a1a7a','#8fd8ff']},GLASS={prism:1,void:2};
+export const SKINS=Object.fromEntries(MODS.map(m=>{const l=m.skins||SKIN_LIST[m.driver.id]||[];return[m.driver.id,[...(l.some(s=>s.id=='classic')?l:[CLASSIC,...l]),PRISM,VOID]]}));
 const VDEF=[...MODS.map(m=>{const r=RACERS.find(r=>r.id==m.driver.id);return{rarity:0,kind:'kart',name:r.tag,blurb:'',stats:{speed:0,accel:0,handling:0,offroad:0},...OWN[r.id],...m.vehicle,owner:r.id}}),...SHARED.map(v=>({kind:'kart',...v}))];
 /** how a ride drives. Who sits in it makes no difference at all, and one car is never more than a hair quicker than another: the numbers are flavour.
  * The game and the server both ask here, so they always agree */
@@ -28,9 +30,9 @@ export const VEHICLES=VDEF.map(({id,name,kind,owner,rarity,blurb,stats})=>({id,n
 const vdef=id=>VDEF.find(v=>v.id==id);export const ownVehicle=id=>VDEF.find(v=>v.owner==id).id;
 
 /** the paints a ride can have: its own colours, the ones made to match its owner's skins, and the finishes that fit everything */
-export const paintsOf=vid=>{const v=vdef(vid);return v?[...(v.owner?SKINS[v.owner]:[CLASSIC,PRISM]).map(s=>({id:s.id,name:s.id=='classic'?'Factory':s.name,rarity:s.rarity,secret:s.secret,tint:s.tint,colors:s.colors,skin:v.owner&&s.id!='classic'&&!s.secret?v.owner+':'+s.id:null})),...WRAPS]:[]};
+export const paintsOf=vid=>{const v=vdef(vid);return v?[...(v.owner?SKINS[v.owner]:[CLASSIC,PRISM,VOID]).map(s=>({id:s.id,name:s.id=='classic'?'Factory':s.name,rarity:s.rarity,secret:s.secret,hidden:s.hidden,tint:s.tint,colors:s.colors,skin:v.owner&&s.id!='classic'&&!s.secret&&!s.hidden?v.owner+':'+s.id:null})),...WRAPS]:[]};
 /** which paint it really gets. Nothing chosen: a racer's own kart matches the outfit, everything else is factory */
-export const paintId=(racer,skin,vid,paint)=>{const v=vdef(vid);return paint&&paintsOf(vid).some(p=>p.id==paint)?paint:skin=='prism'?'prism':v?.owner&&v.owner==racer&&SKINS[racer].some(s=>s.id==skin)?skin:'classic'};
+export const paintId=(racer,skin,vid,paint)=>{const v=vdef(vid);return paint&&paintsOf(vid).some(p=>p.id==paint)?paint:GLASS[skin]?skin:v?.owner&&v.owner==racer&&SKINS[racer].some(s=>s.id==skin)?skin:'classic'};
 
 /* ---- models: geometry + atlas per racer+skin+vehicle+paint, shared by every copy; least recently used ones are freed ---- */
 const CACHE=new Map(),MAX=14;
@@ -46,8 +48,8 @@ function model(id,skin,vid,quality,paint='classic'){const key=id+'|'+skin.id+'|'
  if(D)b.at(...seat,()=>{if(stand&&D.legs)legs(b,typeof D.legs=='function'?D.legs(opt):D.legs,v.feet||[[0,-.36],[0,.34]],D.goofy);D.driver(b,opt);if(!stand)tuck(b,seat,nch)});
  m=b.finish();m.refs=0;CACHE.set(key,m);trim();return m}
 const pick=(id,skin)=>SKINS[id].find(s=>s.id==skin)||SKINS[id][0];
-const dress=(r,m,glass,pt)=>{r.glass(glass,pt=='prism');r.u.uPaint.value=wrap(pt)?.n||0;r.u.uMid.value.set(m.meta.midY??.5,m.meta.nose??-1.4)};
-export function createRacer(id,{skin='classic',vehicle,paint,quality='high'}={}){const D=DRIVERS[id];if(!D)throw Error('unknown racer '+id);const v=vdef(vehicle)||vdef(ownVehicle(id)),pt=paintId(id,skin,v.id,paint),m=model(id,pick(id,skin),v.id,quality,pt),r=new Rig(D,m,v);dress(r,m,skin=='prism',pt);m.refs++;let live=true;
+const dress=(r,m,glass,pt)=>{r.glass(glass,GLASS[pt]||0);r.u.uPaint.value=wrap(pt)?.n||0;r.u.uMid.value.set(m.meta.midY??.5,m.meta.nose??-1.4)};
+export function createRacer(id,{skin='classic',vehicle,paint,quality='high'}={}){const D=DRIVERS[id];if(!D)throw Error('unknown racer '+id);const v=vdef(vehicle)||vdef(ownVehicle(id)),pt=paintId(id,skin,v.id,paint),m=model(id,pick(id,skin),v.id,quality,pt),r=new Rig(D,m,v);dress(r,m,GLASS[skin]||0,pt);m.refs++;let live=true;
  return{id,skin,vehicle:v.id,paint:pt,board:v.kind=='board',root:r.root,anchors:r.anchors,update:(dt,s)=>r.update(dt,s),event:n=>r.event(n),dispose:()=>{if(!live)return;live=false;m.refs--;r.dispose();trim()},rig:r,info:{tris:m.tris+2,draws:2}}}
 
 /* ---- pictures for menus: {scene,camera}, transparent background, no renderer needed ---- */
@@ -61,6 +63,6 @@ export function portraitScene(id,{skin,vehicle,paint}={}){const camera=new T.Per
  const update=(dt,mood='race')=>{st.mood=mood;k.update(dt,st)};for(let n=0;n<40;n++)update(1/60);return{scene,camera,racer:k,update,dispose(){k.dispose()}}}
 // whole vehicle without a driver, for shop icons
 const NOBODY={id:'nobody',rig:{}};
-export function vehiclePortraitScene(vid,paint='classic'){const v=vdef(vid);if(!v)throw Error('unknown vehicle '+vid);const m=model('',CLASSIC,vid,'high',paint),r=new Rig(NOBODY,m,v);dress(r,m,false,paint);m.refs++;const scene=studio(v.kind=='board'?'#8ff0ff':'#ffb0d8'),camera=new T.PerspectiveCamera(26,1,.1,30);scene.add(r.root);
+export function vehiclePortraitScene(vid,paint='classic'){const v=vdef(vid);if(!v)throw Error('unknown vehicle '+vid);const m=model('',CLASSIC,vid,'high',paint),r=new Rig(NOBODY,m,v);dress(r,m,0,paint);m.refs++;const scene=studio(v.kind=='board'?'#8ff0ff':'#ffb0d8'),camera=new T.PerspectiveCamera(26,1,.1,30);scene.add(r.root);
  if(v.kind=='board'){camera.position.set(-3.6,3.6,-4.6);camera.lookAt(0,.35,.05)}else{camera.position.set(-4.3,2.9,-6.4);camera.lookAt(0,.62,-.1)}
  const st={speed:0,steer:0,throttle:0,grounded:true,mood:'race'},update=dt=>r.update(dt,st);update(1/60);return{scene,camera,update,dispose(){m.refs--;r.dispose();trim()}}}

@@ -1,0 +1,39 @@
+// Turbo Toast Server without a window (Linux). The same server and the same page as the Windows app, but the page is opened in a browser on this same PC.
+module.exports = B => {
+const http = require('node:http'), path = require('node:path'), fs = require('node:fs'), os = require('node:os'), crypto = require('node:crypto'), { GameServer, VERSION } = require('./core.cjs');
+const WEB = 27580, file = path.join(B.data, 'server.json'), logFile = path.join(B.data, 'log.txt'), LOG = []; let S = null, running = false, busy = false, err = '', quitting = false, next = null, looking = false, told = 0, cfg = null;
+function save() { try { fs.writeFileSync(file + '.new', JSON.stringify(cfg, null, 1), { mode: 0o600 }); fs.renameSync(file + '.new', file) } catch (e) { log('Could not save the settings: ' + e.message) } }
+function log(t) { const l = { at: Date.now(), t: String(t).replace(/[^\x20-\x7e]/g, '?').slice(0, 300) }; LOG.push(l); if (LOG.length > 300) LOG.shift(); try { if (fs.existsSync(logFile) && fs.statSync(logFile).size > 2e6) fs.renameSync(logFile, logFile + '.old'); fs.appendFileSync(logFile, new Date(l.at).toISOString() + ' ' + l.t + '\n') } catch { } }
+{ let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { } if (!c || !/^[0-9a-f]{64}$/.test(c.seed)) c = { seed: crypto.randomBytes(32).toString('hex') }; cfg = { port: 27500, open: true, allow: [], ban: [], auto: true, ...c }; save() }
+async function start() { if (running || busy) return; busy = true; err = ''; S = new GameServer({ cfg: { ...cfg, seed: Buffer.from(cfg.seed, 'hex') }, log, save: c => { cfg.open = c.open; cfg.allow = c.allow; cfg.ban = c.ban; save() } }); try { await S.start(cfg.port); running = true; log(`Server started on UDP port ${cfg.port}`) } catch (e) { err = e.code === 'EADDRINUSE' ? `Port ${cfg.port} is already in use by another program.` : 'Could not start: ' + e.message; log(err); S = null } busy = false }
+async function stop() { if (!running || busy) return; busy = true; await S.stop(); S = null; running = false; busy = false; log('Server stopped') }
+const lan = () => Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map(i => i.address);
+const state = () => ({ v: VERSION, b: B.v, auto: cfg.auto, next: next?.v || '', big: !!next?.installer, running, busy, err, port: cfg.port, open: cfg.open, lan: lan(), boot: true, log: LOG.slice(-120), ...(S && running ? S.state() : { peers: [], rooms: [], waiting: [], allow: cfg.allow, ban: cfg.ban.map(b => ({ id: b.id, name: b.name })), junk: 0, inB: 0, outB: 0 }) });
+const does = {
+  start, stop, port: async v => { v = Math.round(+v); if (!(v >= 1024 && v <= 65535) || v === WEB) return; const was = running; if (was) await stop(); cfg.port = v; save(); if (was) await start() }, open: v => { if (S) S.setOpen(v); else { cfg.open = !!v; save() } },
+  kick: v => S?.kick(v), ban: v => S?.ban(v), unban: v => { if (S) S.unban(v); else { cfg.ban = cfg.ban.filter(b => b.id !== v); save() } }, letin: v => S?.letIn(v), refuse: v => S?.refuse(v), forget: v => { if (S) S.forget(v); else { cfg.allow = cfg.allow.filter(b => b.id !== v); save() } },
+  auto: v => { cfg.auto = !!v; save(); if (cfg.auto) look() }, boot() { }, logs() { },
+};
+// ---------- the page: only this PC can reach it, and other websites open in the same browser cannot use it (host name, own header, own origin)
+const page = String(fs.readFileSync(path.join(__dirname, 'ui.html'))).replace("img-src 'self'", "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'").replace('<script src="ui.js">', '<script src="web.js"></script><script src="ui.js">').replace('<button id="logs">', '<button id="logs" class="hide">').replace('<label><input type="checkbox" id="boot">', '<label class="hide"><input type="checkbox" id="boot">')
+  .replace('Friends type your public address and this port into the game:', 'Friends type the address that playit gave you into the game.').replace('<p><code id="pub">', '<p class="hide"><code id="pub">').replace(/Your router has to forward <b>UDP<\/b> port <b id="p2"><\/b> to this PC \(<span id="lan"><\/span>\)\./, 'In playit, the <b>UDP</b> tunnel goes to <b>127.0.0.1</b>, port <b id="p2"></b>. Nothing has to be open on your router. <span id="lan" class="hide"></span>').replace('Closing the window keeps the server running next to the clock.', 'The server starts with the PC and keeps running when you close this page.');
+const web = `const T=n=>r=>{if(!r.ok)throw Error(n);return r.json()};window.server={state:()=>fetch('state',{headers:{'x-toast':'1'}}).then(T('state')).catch(()=>null),do:(n,v)=>fetch('do',{method:'POST',headers:{'x-toast':'1','content-type':'application/json'},body:JSON.stringify([n,v])}).then(T('do')).catch(()=>null)};`;
+const here = new Set([`localhost:${WEB}`, `127.0.0.1:${WEB}`]), F = { '/': ['text/html; charset=utf-8', page], '/web.js': ['text/javascript', web], '/ui.js': ['text/javascript', fs.readFileSync(path.join(__dirname, 'ui.js'))], '/icon.png': ['image/png', fs.readFileSync(path.join(__dirname, 'icon.png'))] };
+const W = http.createServer((q, r) => {
+  const end = (c, t, b) => { r.writeHead(c, { 'content-type': t, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }); r.end(b) }, no = () => end(403, 'text/plain', 'no');
+  if (!here.has(q.headers.host) || q.headers.origin && !here.has(q.headers.origin.replace(/^http:\/\//, ''))) return no(); const u = q.url.split('?')[0]; if (q.method === 'GET' && Object.hasOwn(F, u)) return end(200, ...F[u]); if (q.headers['x-toast'] !== '1') return no();
+  if (q.method === 'GET' && u === '/state') return end(200, 'application/json', JSON.stringify(state())); if (q.method !== 'POST' || u !== '/do') return no();
+  let b = ''; q.on('data', c => { b += c; if (b.length > 2000) q.destroy() }); q.on('end', async () => { try { const [n, v] = JSON.parse(b); if (typeof n === 'string' && Object.hasOwn(does, n)) await does[n](v); end(200, 'application/json', JSON.stringify(state())) } catch { no() } });
+}); W.on('error', e => log('The control page could not open: ' + e.message)); W.headersTimeout = W.requestTimeout = 10000; W.listen(WEB, '127.0.0.1');
+// ---------- updates: only ever while nobody is connected
+const empty = () => !S || !running || !S.state().peers.length;
+async function look() {
+  if (looking || quitting) return; looking = true; try {
+    const u = await B.check(8000); next = u; if (!u || !cfg.auto) return; if (u.installer) { if (told !== u.seq) { told = u.seq; log(`Version ${u.v} needs the new installer`) } return }
+    if (!empty()) { if (told !== u.seq) { told = u.seq; log(`Version ${u.v} is ready. It goes in when everybody has left`) } return }
+    log(`Getting version ${u.v}`); if (!await B.fetch(u)) return log('The update did not work. It will be tried again'); if (!empty()) return log('Somebody joined, so the update waits for the next start'); log(`Starting version ${u.v}`); quitting = true; await stop(); B.restart();
+  } finally { looking = false }
+}
+const bye = async () => { if (quitting) return; quitting = true; await stop(); process.exit(0) }; process.on('SIGTERM', bye); process.on('SIGINT', bye); process.on('unhandledRejection', e => log('Problem: ' + (e?.message || e)));
+(async () => { await look(); if (quitting) return; await start(); if (running || /already in use/.test(err)) setTimeout(() => B.good(), 5000); setInterval(look, 3e5) })();
+};

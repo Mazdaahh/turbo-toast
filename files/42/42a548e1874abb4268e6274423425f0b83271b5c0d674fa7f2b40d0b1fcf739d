@@ -1,7 +1,0 @@
-// The only things the game can ask Windows for.
-const { contextBridge, ipcRenderer } = require('electron');
-contextBridge.exposeInMainWorld('desktop', {
-  fullscreen: on => ipcRenderer.send('fullscreen', !!on), quit: () => ipcRenderer.send('quit'),
-  net: { connect: (addr, name, v, fresh) => ipcRenderer.send('net', 'connect', { addr, name, v, fresh }), send: o => ipcRenderer.send('net', 'msg', o), fast: b => ipcRenderer.send('net', 'fast', b), close: () => ipcRenderer.send('net', 'close'), on: f => { ipcRenderer.on('net', (_, n, x) => f(n, x)) } },
-  onFullscreen: f => { ipcRenderer.on('fullscreen', (_, on) => f(!!on)) },
-});

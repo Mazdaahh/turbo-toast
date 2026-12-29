@@ -1,2 +1,0 @@
-import {touge} from './touge.js';import {GUTTERS as G,M} from '../tracks/neon_layout.js';
-export default touge({id:'neon',secs:12,bend:(G[0].from+G[0].to)/2,back:34,flat:M.h4+125,flatSide:-1,lift:0,cam:[38,-G[0].side*8.6,1.9],spray:['#ff8ad8','#8ad8ff','#d8a0ff'],cols:[['#ff3fb0','#16181e'],['#2af0ff','#16181e'],['#f4f4f8'],['#a84aff'],['#ffe03a','#16181e']]});

@@ -1,2 +1,0 @@
-import {touge} from './touge.js';import {GUTTERS as G,M,WALLS} from '../tracks/shirogane_layout.js';
-export default touge({id:'shirogane',bend:(G[1].from+G[1].to)/2,flat:WALLS[0]+190,flatSide:-1,lift:0,secs:11.7,cam:[-34,-G[1].side*6.5,3.4],spray:['#c8d4ec','#aebcd8','#dce6f8'],cols:[['#1f8a8a','#e8eaf0'],['#f0f2f6'],['#e8641c','#16181e'],['#5a3a9a'],['#c8302a']]});

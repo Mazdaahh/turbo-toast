@@ -1,9 +1,0 @@
-// Neon Attack: what is on the road
-import {T,add,sph,box} from '../util.js';import {cyl,torus,bev} from '../shapes.js';import {G,S,C,H90,TAU} from './touge_kit.js';import * as P from './touge_props.js';
-const COL=['#ff3fb0','#2af0ff','#ffe03a','#a84aff','#3aff8a'];
-export function makeHazard(lit){return h=>{const id=h.id.replace(/\d+$/,''),o=new T.Group();
- // a runaway vinyl record, a loudspeaker truck, a dancing cat
- if(id=='disc'){const m=new T.Group(),c=COL[h.i%5];o.add(m);add(m,cyl(1.6,1.6,.22,36),S('#14121c',{roughness:.2}),0,0,0,0,0,H90);for(const r of[1.5,1.15,.85])for(const x of[-.115,.115])add(m,torus(r,.028,5,36),G(c,1.6),x,0,0,0,H90);add(m,cyl(.55,.55,.25,24),G(c,1.5),0,0,0,0,0,H90);add(m,cyl(.1,.1,.27,10),C('#14121c'),0,0,0,0,0,H90);m.position.y=1.6;return{obj:o,update(h,dt,t){m.rotation.x=-h.S/1.6;o.scale.multiplyScalar(Math.max(.01,h.k))}}}
- if(id=='truck'){const m=P.keiTruck('#3a2a6a','none');for(const x of[-.42,.42])for(const y of[1.05,1.75]){add(m,bev(.72,.66,.9,.05),S('#1a1826',{roughness:.4}),x,y,-.9);add(m,cyl(.25,.25,.06,18),G(COL[(x>0?1:0)+(y>1.4?2:0)],1.8),x,y,-1.37,H90)}m.scale.setScalar(1.5);m.rotation.y=Math.PI;o.add(m);lit(o);return{obj:o,update(h,dt,t){m.position.y=h.vel>0?Math.abs(Math.sin(t*17))*.03:0;o.scale.multiplyScalar(Math.max(.01,h.k))}}}
- if(id=='cat'){const a=P.cat();a.m.scale.setScalar(1.5);o.add(a.m);for(const q of[-1,1])add(a.head,new T.BoxGeometry(.26,.16,.05),G('#ff3fb0',2),q*.15,.06,.36);lit(o);return{obj:o,update(h,dt,t){const b=Math.abs(Math.sin(t*7.1));a.m.position.y=b*.5;a.m.rotation.y=Math.PI+Math.sin(t*3.56)*.7;a.legs.forEach((l,i)=>l.rotation.x=Math.sin(t*7.1+i*1.6)*.6);a.tail.rotation.z=Math.sin(t*7.1)*.6;a.head.rotation.z=Math.sin(t*3.56)*.25}}}
- return{obj:o}}}

@@ -1,2 +1,0 @@
-import {touge} from './touge.js';import {GUTTERS as G,M} from '../tracks/kuromori_layout.js';
-export default touge({id:'kuromori',bend:(G[0].from+G[0].to)/2,back:34,flat:M.h4+155,flatSide:1,lift:.0036,cam:[38,-G[0].side*8.6,1.9],spray:['#8a90a4','#6e7488','#a0a6b8'],cols:[['#f2f2f0','#16181e'],['#d8261c'],['#e8c01e','#16181e'],['#2a4ab8'],['#2c2e36']]});

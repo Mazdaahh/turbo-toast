@@ -1,2 +1,0 @@
-import {touge} from './touge.js';import {GUTTERS as G,M} from '../tracks/asayake_layout.js';
-export default touge({id:'asayake',bend:(G[0].from+G[0].to)/2,back:34,flat:M.h2+125,flatSide:-1,lift:0,cam:[36,-G[0].side*8.8,1.9],spray:['#a8a4b8','#8c889e','#c0bccc'],cols:[['#f4c81c','#16181e'],['#f2f2f0','#d8261c'],['#2a9a5a'],['#e86a9a','#f4f4f4'],['#2a5ac8']]});

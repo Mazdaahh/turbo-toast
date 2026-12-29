@@ -1,5 +1,0 @@
-// Registry for racers and characters added after the first six. racers.js reads EXTRA and re-exports the npc functions.
-// Add a racer:  import * as raptor from './raptor.js';  export const EXTRA=[raptor];   (see README.md)
-import * as raptor from './raptor.js';import * as rat from './rat.js';import * as ali from './ali.js';import * as pum from './pum.js';import * as hen from './hen.js';import * as frog from './frog.js';import * as crab from './crab.js';import * as tick from './tick.js';import * as yeti from './yeti.js';import * as bee from './bee.js';import * as mol from './mol.js';
-export const EXTRA=[raptor,rat,ali,pum,hen,frog,crab,tick,yeti,bee,mol];
-export {createNpc,npcPortrait} from './npc.js';

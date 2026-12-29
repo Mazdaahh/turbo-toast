@@ -1,4 +1,0 @@
-// corners for a road that winds round (cx,cz): dir +1 turns right, -1 left; head = heading at the start ('N' is -z); n quarter turns, climbing y0 -> y1
-export const wind=(cx,cz,R,dir,head,n,y0,y1)=>{const HD={N:0,E:1,S:2,W:3}[head],o=[];for(let k=0;k<n;k++){const h=((HD+dir*k)%4+4)%4,a=dir>0?[[-1,-1],[1,-1],[1,1],[-1,1]][h]:[[1,-1],[1,1],[-1,1],[-1,-1]][h];o.push([cx+a[0]*R,cz+a[1]*R,R,y0+(y1-y0)*(k+.5)/n])}return o};
-// things every long stretch needs: speed pads, item rows and toast, spread over n corners
-export const goods=n=>({pads:[{at:[0,-60],lat:0},{at:[n>>1,-20],lat:3},{at:[n-1,-14],lat:0}],items:[{at:[0,10]},{at:[Math.max(1,n-2),0]}],toast:[{at:[0,40],lat:3,n:8,gap:5},{at:[n>>1,20],lat:-3,n:8,gap:5}]});

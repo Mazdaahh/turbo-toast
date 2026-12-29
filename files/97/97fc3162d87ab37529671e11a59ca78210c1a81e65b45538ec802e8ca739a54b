@@ -1,0 +1,23 @@
+// Talks to the Discord program on this same PC through its local pipe. Nothing goes over the internet from here, and nothing Discord sends back is used.
+const net = require('node:net'), path = require('node:path'), ID = '1587427703798108192';
+const where = i => process.platform === 'win32' ? '\\\\?\\pipe\\discord-ipc-' + i : path.join(process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || '/tmp', 'discord-ipc-' + i);
+let sock = null, ready = false, want = null, sent = '', at = 0, timer = null, n = 0, off = false, kind = '', since = Date.now(), again = 0, dialing = false;
+const pack = (op, o) => { const b = Buffer.from(JSON.stringify(o)), h = Buffer.alloc(8); h.writeUInt32LE(op, 0); h.writeUInt32LE(b.length, 4); return Buffer.concat([h, b]) };
+const put = (op, o) => { try { sock?.write(pack(op, o)) } catch { } };
+function lost() { const s = sock; sock = null; ready = dialing = false; sent = ''; s?.destroy(); again = Date.now() + 30000; later(30000) }
+function later(ms) { if (!timer && !off) { timer = setTimeout(() => { timer = null; pump() }, ms); timer.unref?.() } }
+function dial(i = 0) {
+  if (i > 9) return lost(); dialing = true; const s = net.connect(where(i)); let up = false, buf = Buffer.alloc(0);
+  s.on('connect', () => { up = true; sock = s; put(0, { v: 1, client_id: ID }) }); s.on('error', () => { if (!up) { s.destroy(); if (!off) dial(i + 1) } else if (sock === s) lost() }); s.on('close', () => { if (up && sock === s) lost() });
+  s.on('data', b => { buf = Buffer.concat([buf, b]); while (buf.length >= 8) { const op = buf.readUInt32LE(0), l = buf.readUInt32LE(4); if (l > 65536) return lost(); if (buf.length < 8 + l) return; const d = buf.subarray(8, 8 + l); buf = buf.subarray(8 + l); if (op === 2) return lost(); if (op === 3) { try { s.write(Buffer.concat([Buffer.from([4, 0, 0, 0]), (() => { const h = Buffer.alloc(4); h.writeUInt32LE(d.length); return h })(), d])) } catch { } } else if (!ready) { ready = true; pump() } } });
+}
+/** Discord takes five changes in twenty seconds, so never more than one every four */
+function pump() {
+  if (off) return; if (!sock) { if (want && !dialing) { const w = again - Date.now(); w > 0 ? later(w) : dial() } return } if (!ready) return; const k = JSON.stringify(want); if (k === sent) return; const w = at + 4200 - Date.now(); if (w > 0) return later(w);
+  at = Date.now(); sent = k; put(1, { cmd: 'SET_ACTIVITY', nonce: String(++n), args: { pid: process.pid, activity: want || undefined } });
+}
+const clean = s => { s = String(s ?? '').replace(/[\x00-\x1f]/g, '').slice(0, 120); return s.length > 1 ? s : undefined };
+module.exports = {
+  set(a) { if (!a || typeof a !== 'object') want = null; else { const k = String(a.kind).slice(0, 40); if (k !== kind) { kind = k; since = Date.now() } want = { details: clean(a.details), state: clean(a.state), timestamps: { start: since }, assets: { large_image: 'logo', large_text: 'Turbo Toast GP' }, instance: false } } pump() },
+  stop() { off = true; clearTimeout(timer); sock?.destroy(); sock = null },
+};

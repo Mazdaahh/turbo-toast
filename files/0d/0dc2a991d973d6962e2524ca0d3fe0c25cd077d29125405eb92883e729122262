@@ -1,0 +1,72 @@
+// Turbo Toast GP, the installed game: one window that shows the game's own files and nothing else. Started by boot.js, which hands over B (files + updates).
+module.exports = B => {
+const { app, BrowserWindow, protocol, net, ipcMain, session, Menu, dialog, powerSaveBlocker, screen } = require('electron');
+const path = require('node:path'), fs = require('node:fs'), crypto = require('node:crypto'), { pathToFileURL } = require('node:url'); const { WireClient } = require('./wire.cjs'), discord = require('./discord.cjs');
+const HOME = 'game://toast/', SPLASH = HOME + '__update';
+// the game may play sound at once, should use the fast graphics card, and must not slow down when another window covers it for a moment
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('force_high_performance_gpu');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+for (const s of ['disable-component-update', 'disable-background-networking', 'no-pings']) app.commandLine.appendSwitch(s);
+protocol.registerSchemesAsPrivileged([{ scheme: 'game', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+Menu.setApplicationMenu(null);
+let win = null;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } });
+  // never open other pages, windows or devices
+  app.on('web-contents-created', (_, c) => { c.setWindowOpenHandler(() => ({ action: 'deny' })); c.on('will-navigate', (e, url) => { if (!url.startsWith(HOME)) e.preventDefault() }); c.on('will-attach-webview', e => e.preventDefault()) });
+  app.whenReady().then(() => {
+    session.defaultSession.setPermissionRequestHandler((_, name, ok) => ok(name === 'fullscreen')); session.defaultSession.setPermissionCheckHandler((_, name) => name === 'fullscreen');
+    protocol.handle('game', async req => {
+      let p; try { p = decodeURIComponent(new URL(req.url).pathname) } catch { return new Response('', { status: 400 }) }
+      if (p === '/__update') return new Response(PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" } });
+      const file = B.file('game' + (p === '/' ? '/index.html' : p)); if (!file) return new Response('', { status: 404 });
+      try { return await net.fetch(pathToFileURL(file).toString()) } catch { return new Response('', { status: 404 }) }
+    });
+    open(); powerSaveBlocker.start('prevent-display-sleep');
+  });
+  app.on('window-all-closed', () => app.quit());
+}
+
+function open() {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize, w = Math.min(1600, Math.round(width * .8)), h = Math.min(Math.round(w * 9 / 16), Math.round(height * .85));
+  // always starts in fullscreen; F11, ALT+ENTER or Settings > Display change it for this session
+  win = new BrowserWindow({ width: w, height: h, minWidth: 800, minHeight: 450, useContentSize: true, center: true, fullscreen: true, show: false, backgroundColor: '#000000', title: 'Turbo Toast GP', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false, devTools: !app.isPackaged } });
+  const tell = () => win?.webContents.send('fullscreen', win.isFullScreen()), flip = () => win.setFullScreen(!win.isFullScreen());
+  win.once('ready-to-show', () => { win.show(); win.focus() }); win.on('enter-full-screen', tell); win.on('leave-full-screen', tell); win.on('closed', () => win = null);
+  win.webContents.on('did-finish-load', tell); let skip = false, booting = true;
+  win.webContents.on('before-input-event', (e, k) => { if (k.type !== 'keyDown') return; if (booting && k.key === 'Escape') skip = true; if (k.key === 'F11' || k.key === 'Enter' && k.alt) { e.preventDefault(); if (!k.isAutoRepeat) flip() } else if ((k.control || k.meta) && /^[rw=+\-0]$/i.test(k.key) || k.key === 'F5') e.preventDefault() });
+  win.webContents.on('render-process-gone', (_, d) => { if (d.reason === 'clean-exit') return; const n = dialog.showMessageBoxSync({ type: 'error', title: 'Turbo Toast GP', message: 'The game stopped working.', detail: 'Your progress is saved. (' + d.reason + ')', buttons: ['Start again', 'Close'] }); if (n === 0) win?.reload(); else app.quit() });
+  // look for a newer version first. No internet, no answer or ESC: the game simply starts as it is
+  (async () => {
+    await win.loadURL(SPLASH).catch(() => { }); const say = (t, k) => win?.webContents.executeJavaScript(`say(${JSON.stringify(t)},${+k || 0})`).catch(() => { });
+    const u = skip ? null : await B.check(); if (!win) return; let r = null;
+    if (u?.installer) { dialog.showMessageBoxSync(win, { type: 'info', title: 'Turbo Toast GP', message: `Version ${u.v} needs the new installer.`, detail: 'This one is too big for the automatic update. Ask for the new Setup file and run it once. Your progress stays.', buttons: ['Play the old version'] }) }
+    else if (u && !skip) { const mb = (u.bytes / 1e6).toFixed(u.bytes < 1e7 ? 1 : 0); let last = 0; say(`Getting version ${u.v} (${mb} MB)`, 0); r = await B.fetch(u, k => { const t = Date.now(); if (t - last > 80 || k >= 1) { last = t; say(`Getting version ${u.v} (${mb} MB)`, k) } }, () => skip || !win) }
+    if (!win) return; if (r === 'restart') { say('Starting the new version', 1); return setTimeout(() => B.restart(), 300) } booting = false; await win.loadURL(HOME).catch(() => { });
+    // the new version counts as good once the game is really up
+    for (let i = 0; i < 90 && win; i++) { if (await win.webContents.executeJavaScript('!!window.TT').catch(() => false)) { B.good(); return } await new Promise(f => setTimeout(f, 1000)) }
+  })();
+}
+const PAGE = `<!DOCTYPE html><meta charset="utf-8"><title>Turbo Toast GP</title><style>html,body{margin:0;height:100%;background:#17112e;color:#f6f0ff;font:600 20px "Segoe UI",system-ui,sans-serif;overflow:hidden}main{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;opacity:0;transition:opacity .4s}main.on{opacity:1}i{display:block;width:420px;height:14px;border:2px solid #ffd23f;border-radius:9px;padding:3px}b{display:block;height:100%;width:0;background:#ffd23f;border-radius:4px;transition:width .15s}small{font-weight:400;font-size:14px;color:#a99fd0}</style><main id="m"><div id="t" role="status"></div><i><b id="b"></b></i><small>ESC to play without updating</small></main><script>function say(t,k){m.className='on';document.getElementById('t').textContent=t;b.style.width=Math.round(k*100)+'%'}</script>`;
+const mine = e => { const u = e.senderFrame?.url || ''; return u.startsWith(HOME) && u !== SPLASH };
+ipcMain.on('fullscreen', (e, on) => { if (mine(e)) win?.setFullScreen(!!on) });
+ipcMain.on('quit', e => { if (mine(e)) { session.defaultSession.flushStorageData(); app.quit() } });
+
+// ---------- the line to a server. The key pair and the servers met before live next to the save; the page never sees them
+const PORT = 27500; let line = null, book = null;
+function notes() { if (book) return book; const f = path.join(app.getPath('userData'), 'online.json'); try { book = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { } if (!book || typeof book.seed !== 'string' || book.seed.length !== 64) book = { seed: crypto.randomBytes(32).toString('hex'), known: {} }; book.known ||= {}; book.save = () => { try { fs.writeFileSync(f, JSON.stringify({ seed: book.seed, known: book.known })) } catch { } }; book.save(); return book }
+const up = (n, x) => win?.webContents.send('net', n, x);
+ipcMain.on('net', (e, n, x) => {
+  if (!mine(e)) return; if (n === 'connect') {
+    const m = /^([A-Za-z0-9.-]{1,60})(?::(\d{1,5}))?$/.exec(String(x?.addr || '')), port = +(m?.[2] || PORT); line?.close(); line = null; if (!m || port < 1 || port > 65535) return up('close', 'address'); const B = notes(), key = m[1].toLowerCase() + ':' + port; if (x.fresh) { delete B.known[key]; B.save() }
+    const c = line = new WireClient({ seed: Buffer.from(B.seed, 'hex'), on: { open: k => { if (line !== c) return; if (!B.known[key]) { B.known[key] = k; B.save() } }, msg: o => line === c && up('msg', o), fast: b => line === c && up('fast', new Uint8Array(b)), close: w => { if (line === c) { line = null; up('close', w) } } } }); c.connect(m[1], port, { name: String(x.name || '').slice(0, 20), v: String(x.v || '').slice(0, 10), pin: B.known[key] || '' });
+  } else if (n === 'msg') { try { line?.msg(x) } catch { } } else if (n === 'fast') { if (x?.byteLength && x.byteLength < 400) line?.fast(Buffer.from(x.buffer, x.byteOffset, x.byteLength)) } else if (n === 'close') { line?.close(); line = null }
+});
+setInterval(() => { if (line?.link) up('rtt', line.link.rtt) }, 500); app.on('before-quit', () => { line?.close(); line = null; discord.stop() });
+ipcMain.on('discord', (e, a) => { if (mine(e)) try { discord.set(a) } catch { } });
+
+};

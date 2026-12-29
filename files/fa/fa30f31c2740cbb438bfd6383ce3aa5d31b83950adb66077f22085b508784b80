@@ -1,2 +1,0 @@
-import {touge} from './touge.js';import {GUTTERS as G,M} from '../tracks/amaoto_layout.js';
-export default touge({id:'amaoto',bend:(G[0].from+G[0].to)/2,back:34,flat:M.h3+150,flatSide:1,lift:0,cam:[38,-G[0].side*8.6,1.9],spray:['#b8c8d8','#98a8bc','#d8e4f0'],cols:[['#3a7ad8'],['#f0f0f2','#16181e'],['#d82a3a'],['#8a94a0'],['#e8c820','#16181e']]});

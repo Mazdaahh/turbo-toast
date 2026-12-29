@@ -1,6 +1,0 @@
-// The rat casino, played for toast only. Rules and odds: ../casino_logic.js. Tables: ./casino/*.js
-import casino from './casino/lobby.js';
-import roulette from './casino/roulette.js';
-import blackjack from './casino/blackjack.js';
-import derby from './casino/derby.js';
-export const CASINO_SCREENS = { casino, roulette, blackjack, derby };

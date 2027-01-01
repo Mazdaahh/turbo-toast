@@ -1,0 +1,13 @@
+// The only things the game can ask Windows for.
+const { contextBridge, ipcRenderer } = require('electron');
+// two ways online: Epic has a port of its own, straight to the online process; our own server goes through the main process
+let port = null, hear = () => { }, epic = false; const wait = [], go = (n, x) => port ? port.postMessage([n, x]) : wait.push([n, x]);
+ipcRenderer.on('line', e => { port?.close(); port = e.ports[0]; port.onmessage = m => { if (epic) hear(m.data[0], m.data[1]) }; for (const w of wait.splice(0)) port.postMessage(w) });
+ipcRenderer.on('line-gone', (_, why) => { port = null; wait.length = 0; if (epic) hear('close', why || 'The online part of the game stopped. Try again.') });
+ipcRenderer.on('net', (_, n, x) => { if (!epic) hear(n, x) });
+const main = (n, x) => ipcRenderer.send('net', n, x), to = (n, x) => epic ? go(n, x) : main(n, x);
+contextBridge.exposeInMainWorld('desktop', {
+  fullscreen: on => ipcRenderer.send('fullscreen', !!on), quit: () => ipcRenderer.send('quit'), discord: a => ipcRenderer.send('discord', a), terms: () => ipcRenderer.send('terms'), onTold: f => { ipcRenderer.on('told', (_, t) => f(String(t))) },
+  net: { connect: (addr, name, v, fresh) => { const e = addr === 'epic'; if (e !== epic) { if (epic) go('close'); else main('close'); wait.length = 0; epic = e } if (e) go('connect', { name: String(name || '') }); else main('connect', { addr, name, v, fresh }) }, send: o => to('msg', o), fast: b => to('fast', b), close: () => to('close'), clean: () => go('clean'), vault: () => ipcRenderer.send('vault'), on: f => { hear = f } },
+  onFullscreen: f => { ipcRenderer.on('fullscreen', (_, on) => f(!!on)) },
+});
